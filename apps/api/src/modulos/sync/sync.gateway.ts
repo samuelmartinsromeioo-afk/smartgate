@@ -102,6 +102,7 @@ export class SyncGateway implements OnModuleDestroy {
           fila = fila.then(() => enviarPacote(0)).catch((e: unknown) => this.falha(ws, e));
         });
         await this.sync.registrarContato(s, m.versaoDoSoftware);
+        enviar({ tipo: 'pronto', em: new Date().toISOString() });
         await enviarPacote(m.versaoDoPacote);
         return;
       }

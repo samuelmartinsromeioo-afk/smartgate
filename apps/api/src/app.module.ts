@@ -9,6 +9,7 @@ import { AuthController } from './modulos/auth/auth.controller.js';
 import { AuthService } from './modulos/auth/auth.service.js';
 import { CondominioController } from './modulos/plataforma/condominio.controller.js';
 import { PlataformaController } from './modulos/plataforma/plataforma.controller.js';
+import { CondominioModule } from './modulos/condominio/condominio.module.js';
 import { SyncModule } from './modulos/sync/sync.module.js';
 import { SaudeController } from './nucleo/http/saude.controller.js';
 
@@ -22,6 +23,7 @@ export function criarAppModule(config: Config) {
       ConfigModule,
       BancoModule,
       SyncModule,
+      CondominioModule,
       JwtModule.register({ global: true, secret: config.JWT_SEGREDO, signOptions: { algorithm: 'HS256', issuer: 'smartgate' } }),
     ],
     controllers: [SaudeController, AuthController, PlataformaController, CondominioController],

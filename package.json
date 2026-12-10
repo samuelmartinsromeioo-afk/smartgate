@@ -25,7 +25,7 @@
     "db:deploy": "prisma migrate deploy --schema apps/api/prisma/schema.prisma && prisma migrate deploy --schema apps/local/prisma/schema.prisma",
     "db:seed": "tsx --env-file-if-exists=.env apps/api/prisma/seed.ts",
     "ci": "npm run lint && npm run typecheck && npm run test && npm run build",
-    "e2e": "tsx --env-file-if-exists=.env scripts/e2e/verifica-fase2.ts",
+    "e2e": "node scripts/e2e/rodar.mjs",
     "gerar-env": "node scripts/gerar-env.mjs"
   },
   "devDependencies": {

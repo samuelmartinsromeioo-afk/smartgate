@@ -1,0 +1,158 @@
+import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Req } from '@nestjs/common';
+import type { Request } from 'express';
+import { z } from 'zod';
+
+import { auditar } from '../../nucleo/banco/auditoria.js';
+import { UsuarioAtual, type UsuarioAutenticado } from '../../nucleo/http/guardas.js';
+import { validar } from '../../nucleo/http/validar.js';
+import { CondominioService } from './condominio.service.js';
+import { configuracaoDoCondominioSchema, lerConfiguracao } from './configuracao.js';
+import { exigirGestao, exigirGestaoOuPortaria, unidadesVisiveis } from './perfil.js';
+
+const unidadeSchema = z.object({
+  bloco: z.string().trim().max(30).default(''),
+  numero: z.string().trim().min(1).max(30),
+  observacoes: z.string().trim().max(500).optional(),
+});
+const alterarUnidadeSchema = z.object({
+  situacao: z.enum(['ATIVA', 'INATIVA']).optional(),
+  observacoes: z.string().trim().max(500).nullable().optional(),
+});
+const portaoSchema = z.object({ nome: z.string().trim().min(2).max(60), sentido: z.enum(['ENTRADA', 'SAIDA']) });
+
+const Id = new ParseUUIDPipe();
+
+/** Unidades, portões, configuração e painel inicial. */
+@Controller('condominios/:condominioId')
+export class GestaoController {
+  constructor(private readonly cond: CondominioService) {}
+
+  @Get('painel')
+  painel(@Param('condominioId', Id) cid: string, @UsuarioAtual() u: UsuarioAutenticado) {
+    return this.cond.ler(cid, u, async (tx, p) => {
+      exigirGestaoOuPortaria(p);
+      const agora = new Date();
+      const inicioDoDia = new Date(agora.getTime() - 24 * 3_600_000);
+      const [moradores, veiculosAtivos, pendentes, visitantesAgora, acessos, servidores, emergencias] = await Promise.all([
+        tx.morador.count({ where: { condominioId: cid, situacao: 'ATIVO' } }),
+        tx.veiculo.count({ where: { condominioId: cid, situacao: 'ATIVO' } }),
+        tx.veiculo.count({ where: { condominioId: cid, situacao: 'PENDENTE' } }),
+        tx.liberacaoDeVisitante.count({ where: { condominioId: cid, canceladaEm: null, de: { lte: agora }, ate: { gt: agora } } }),
+        tx.eventoDeAcesso.groupBy({ by: ['sentido', 'acao'], where: { condominioId: cid, ocorridoEm: { gte: inicioDoDia } }, _count: true }),
+        tx.servidorLocal.findMany({ where: { condominioId: cid, revogadoEm: null }, select: { id: true, nome: true, ultimoContatoEm: true, versaoAplicada: true } }),
+        tx.emergencia.count({ where: { condominioId: cid, encerradaEm: null, ate: { gt: agora } } }),
+      ]);
+      const c = await tx.condominio.findUniqueOrThrow({ where: { id: cid }, select: { versaoDosCadastros: true } });
+      const soma = (f: (x: (typeof acessos)[number]) => boolean) => acessos.filter(f).reduce((n, x) => n + x._count, 0);
+      return {
+        moradoresAtivos: moradores,
+        veiculosAtivos,
+        veiculosAguardandoAprovacao: pendentes,
+        visitantesLiberadosAgora: visitantesAgora,
+        ultimas24h: {
+          entradas: soma((x) => x.sentido === 'ENTRADA' && x.acao === 'ABRIR'),
+          saidas: soma((x) => x.sentido === 'SAIDA'),
+          negados: soma((x) => x.acao === 'NEGAR'),
+          paraAPortaria: soma((x) => x.acao === 'CONSULTAR_PORTARIA'),
+        },
+        emergenciasAtivas: emergencias,
+        sincronizacao: {
+          versaoDosCadastros: c.versaoDosCadastros,
+          servidores: servidores.map((s) => ({ ...s, atualizado: s.versaoAplicada >= c.versaoDosCadastros })),
+        },
+      };
+    });
+  }
+
+  // --- unidades -----------------------------------------------------------------
+
+  @Get('unidades')
+  unidades(@Param('condominioId', Id) cid: string, @UsuarioAtual() u: UsuarioAutenticado) {
+    return this.cond.ler(cid, u, (tx, p) => {
+      const so = unidadesVisiveis(p);
+      return tx.unidade.findMany({
+        where: { condominioId: cid, ...(so ? { id: { in: [...so] } } : {}) },
+        orderBy: [{ bloco: 'asc' }, { numero: 'asc' }],
+        select: { id: true, bloco: true, numero: true, situacao: true, observacoes: p.gestao },
+      });
+    });
+  }
+
+  @Post('unidades')
+  criarUnidade(@Param('condominioId', Id) cid: string, @Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado, @Req() req: Request) {
+    const d = validar(unidadeSchema, corpo);
+    return this.cond.alterarCadastros(cid, u, async (tx, p) => {
+      exigirGestao(p);
+      const existe = await tx.unidade.findUnique({ where: { condominioId_bloco_numero: { condominioId: cid, bloco: d.bloco, numero: d.numero } } });
+      if (existe) throw new ConflictException({ codigo: 'UNIDADE_JA_EXISTE', mensagem: 'Já existe uma unidade com este bloco e número.' });
+      const un = await tx.unidade.create({ data: { condominioId: cid, bloco: d.bloco, numero: d.numero, observacoes: d.observacoes ?? null } });
+      await auditar(tx, { acao: 'UNIDADE_CRIADA', condominioId: cid, autorId: u.id, entidade: 'unidade', entidadeId: un.id, depois: { bloco: un.bloco, numero: un.numero }, ip: req.ip ?? null });
+      return un;
+    });
+  }
+
+  @Patch('unidades/:id')
+  alterarUnidade(@Param('condominioId', Id) cid: string, @Param('id', Id) id: string, @Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado, @Req() req: Request) {
+    const d = validar(alterarUnidadeSchema, corpo);
+    return this.cond.alterarCadastros(cid, u, async (tx, p, versaoNova) => {
+      exigirGestao(p);
+      const antes = await tx.unidade.findFirst({ where: { id, condominioId: cid } });
+      if (antes == null) throw new NotFoundException({ codigo: 'NAO_ENCONTRADO', mensagem: 'Unidade não encontrada.' });
+      const depois = await tx.unidade.update({
+        where: { id },
+        data: { ...(d.situacao ? { situacao: d.situacao } : {}), ...(d.observacoes !== undefined ? { observacoes: d.observacoes } : {}) },
+      });
+      if (d.situacao && d.situacao !== antes.situacao) await versaoNova();
+      await auditar(tx, { acao: 'UNIDADE_ALTERADA', condominioId: cid, autorId: u.id, entidade: 'unidade', entidadeId: id, antes: { situacao: antes.situacao }, depois: { situacao: depois.situacao }, ip: req.ip ?? null });
+      return depois;
+    });
+  }
+
+  // --- portões --------------------------------------------------------------------
+
+  @Get('portoes')
+  portoes(@Param('condominioId', Id) cid: string, @UsuarioAtual() u: UsuarioAutenticado) {
+    return this.cond.ler(cid, u, (tx, p) => {
+      exigirGestaoOuPortaria(p);
+      return tx.portao.findMany({ where: { condominioId: cid }, orderBy: { criadoEm: 'asc' } });
+    });
+  }
+
+  @Post('portoes')
+  criarPortao(@Param('condominioId', Id) cid: string, @Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado, @Req() req: Request) {
+    const d = validar(portaoSchema, corpo);
+    return this.cond.alterarCadastros(cid, u, async (tx, p, versaoNova) => {
+      exigirGestao(p);
+      const g = await tx.portao.create({ data: { condominioId: cid, nome: d.nome, sentido: d.sentido } });
+      await versaoNova();
+      await auditar(tx, { acao: 'PORTAO_CRIADO', condominioId: cid, autorId: u.id, entidade: 'portao', entidadeId: g.id, depois: d, ip: req.ip ?? null });
+      return g;
+    });
+  }
+
+  // --- configuração -------------------------------------------------------------------
+
+  @Get('configuracao')
+  configuracao(@Param('condominioId', Id) cid: string, @UsuarioAtual() u: UsuarioAutenticado) {
+    return this.cond.ler(cid, u, async (tx) => {
+      const c = await tx.condominio.findUniqueOrThrow({ where: { id: cid }, select: { configuracao: true } });
+      return lerConfiguracao(c.configuracao);
+    });
+  }
+
+  /** Altera só os campos enviados; o resultado inteiro precisa ser válido. */
+  @Put('configuracao')
+  alterarConfiguracao(@Param('condominioId', Id) cid: string, @Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado, @Req() req: Request) {
+    const parcial = validar(configuracaoDoCondominioSchema.partial(), corpo);
+    return this.cond.alterarCadastros(cid, u, async (tx, p, versaoNova) => {
+      exigirGestao(p);
+      const c = await tx.condominio.findUniqueOrThrow({ where: { id: cid }, select: { configuracao: true } });
+      const antes = lerConfiguracao(c.configuracao);
+      const depois = validar(configuracaoDoCondominioSchema, { ...antes, ...parcial });
+      await tx.condominio.update({ where: { id: cid }, data: { configuracao: depois } });
+      await versaoNova();
+      await auditar(tx, { acao: 'CONFIGURACAO_ALTERADA', condominioId: cid, autorId: u.id, entidade: 'condominio', entidadeId: cid, antes, depois, ip: req.ip ?? null });
+      return depois;
+    });
+  }
+}

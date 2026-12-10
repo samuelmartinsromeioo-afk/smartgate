@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 
 import { BadRequestException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import {
-  type Cadastros,
   type ConteudoDoDesafio,
   type ConteudoDoPacote,
   type Evento,
@@ -10,22 +9,15 @@ import {
   VALIDADE_DO_DESAFIO_MS,
   assinar,
   chavePublicaValida,
-  configuracaoLocalSchema,
   verificar,
 } from '@sg/protocolo';
 
 import { auditar } from '../../nucleo/banco/auditoria.js';
 import { BancoService } from '../../nucleo/banco/banco.service.js';
 import { CONFIG, type Config } from '../../nucleo/config.js';
-
-/** Padrões aprovados na Fase 1 (cache de 7 dias, emergência de 20 min...). */
-const CONFIGURACAO_PADRAO = {
-  diasMaximosSemSincronizar: 7,
-  visitantesPermitidos: true,
-  vagasDeVisitante: 2,
-  minutosDoModoEmergencia: 20,
-  limitesDeConfianca: { alta: 0.9, media: 0.7 },
-};
+import { Cifra } from '../../nucleo/seguranca/cifra.js';
+import { montarCadastros } from './pacote.js';
+import { dadosSemPlaca, projetarAcessos } from './projecao.js';
 
 export interface ServidorAutenticado {
   readonly id: string;
@@ -36,10 +28,14 @@ const recusado = () => new UnauthorizedException({ codigo: 'INSCRICAO_RECUSADA',
 
 @Injectable()
 export class SyncService {
+  private readonly cifra: Cifra;
+
   constructor(
     private readonly banco: BancoService,
     @Inject(CONFIG) private readonly config: Config,
-  ) {}
+  ) {
+    this.cifra = Cifra.daChave(config.CHAVE_DE_CIFRA);
+  }
 
   /**
    * Primeira conexão de um servidor local: troca o token de uso único pela
@@ -86,30 +82,29 @@ export class SyncService {
 
   /** Pacote assinado com os cadastros atuais, ou `null` se o servidor já tem esta versão. */
   async pacoteSeNecessario(s: ServidorAutenticado, versaoQueOServidorTem: number): Promise<(ConteudoDoPacote & { assinatura: string }) | null> {
-    const c = await this.banco.comCondominio(s.condominioId, (tx) => tx.condominio.findUniqueOrThrow({ where: { id: s.condominioId } }));
-    if (c.versaoDosCadastros <= versaoQueOServidorTem) return null;
-    // Configuração salva inválida não vai para o portão: usa os padrões aprovados.
-    const salva = configuracaoLocalSchema.safeParse({ ...CONFIGURACAO_PADRAO, ...(c.configuracao as object) });
-    const cadastros: Cadastros = {
-      condominio: { id: c.id, nome: c.nome, fuso: c.fuso },
-      configuracao: salva.success ? salva.data : CONFIGURACAO_PADRAO,
-      veiculos: [],
-      liberacoesDeVisitante: [],
-    };
-    const conteudo: ConteudoDoPacote = {
-      servidorLocalId: s.id,
-      condominioId: s.condominioId,
-      versao: c.versaoDosCadastros,
-      geradoEm: new Date().toISOString(),
-      cadastros,
-    };
-    return { ...conteudo, assinatura: assinar(this.config.NUVEM_CHAVE_PRIVADA, 'sg/pacote/v1', conteudo) };
+    return this.banco.comCondominio(s.condominioId, async (tx) => {
+      const c = await tx.condominio.findUniqueOrThrow({ where: { id: s.condominioId }, select: { versaoDosCadastros: true } });
+      if (c.versaoDosCadastros <= versaoQueOServidorTem) return null;
+      const conteudo: ConteudoDoPacote = {
+        servidorLocalId: s.id,
+        condominioId: s.condominioId,
+        versao: c.versaoDosCadastros,
+        geradoEm: new Date().toISOString(),
+        cadastros: await montarCadastros(tx, s.condominioId, this.cifra),
+      };
+      return { ...conteudo, assinatura: assinar(this.config.NUVEM_CHAVE_PRIVADA, 'sg/pacote/v1', conteudo) };
+    });
   }
 
+  /** O servidor aplicou a versão: as liberações que ela trouxe já estão na portaria. */
   async confirmarPacote(s: ServidorAutenticado, versao: number): Promise<void> {
-    await this.banco.comCondominio(s.condominioId, (tx) =>
-      tx.servidorLocal.updateMany({ where: { id: s.id, versaoAplicada: { lt: versao } }, data: { versaoAplicada: versao } }),
-    );
+    await this.banco.comCondominio(s.condominioId, async (tx) => {
+      await tx.servidorLocal.updateMany({ where: { id: s.id, versaoAplicada: { lt: versao } }, data: { versaoAplicada: versao } });
+      await tx.liberacaoDeVisitante.updateMany({
+        where: { condominioId: s.condominioId, entregueEm: null, versaoDoPacote: { lte: versao } },
+        data: { entregueEm: new Date() },
+      });
+    });
   }
 
   /**
@@ -117,19 +112,20 @@ export class SyncService {
    * Devolve os ids que agora estão gravados, para o servidor local apagar do outbox.
    */
   async gravarEventos(s: ServidorAutenticado, eventos: readonly Evento[]): Promise<string[]> {
-    await this.banco.comCondominio(s.condominioId, (tx) =>
-      tx.eventoRecebido.createMany({
+    await this.banco.comCondominio(s.condominioId, async (tx) => {
+      await tx.eventoRecebido.createMany({
         data: eventos.map((e) => ({
           id: e.id,
           condominioId: s.condominioId,
           servidorLocalId: s.id,
           tipo: e.tipo,
           ocorridoEm: new Date(e.ocorridoEm),
-          dados: e.dados as object,
+          dados: dadosSemPlaca(e, this.cifra) as object,
         })),
         skipDuplicates: true,
-      }),
-    );
+      });
+      await projetarAcessos(tx, s.condominioId, s.id, eventos, this.cifra);
+    });
     return eventos.map((e) => e.id);
   }
 }

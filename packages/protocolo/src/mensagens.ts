@@ -8,6 +8,7 @@
  * Sequência:
  *   nuvem → local   desafio          (nonce aleatório)
  *   local → nuvem   resposta         (assinatura do nonce + versão do pacote que tem)
+ *   nuvem → local   pronto           (identidade aceita)
  *   nuvem → local   pacote           (cadastros assinados, se houver versão nova)
  *   local → nuvem   pacote_recebido  (versão aplicada)
  *   local → nuvem   eventos          (lote do outbox)
@@ -35,6 +36,9 @@ export const desafioSchema = z.object({
   em: instante,
 });
 
+/** A nuvem aceitou a identidade do servidor local. Também prova que o canal está vivo. */
+export const prontoSchema = z.object({ tipo: z.literal('pronto'), em: instante });
+
 export const respostaSchema = z.object({
   tipo: z.literal('resposta'),
   servidorLocalId: uuid,
@@ -47,23 +51,96 @@ export const respostaSchema = z.object({
 
 // --- Cadastros (o que a nuvem entrega ao servidor local) ---------------------
 
+/** Configuração que o servidor local precisa para decidir. */
 export const configuracaoLocalSchema = z.object({
   /** Por quantos dias o servidor local pode decidir sem sincronizar. */
   diasMaximosSemSincronizar: z.number().int().min(1).max(30),
   visitantesPermitidos: z.boolean(),
-  vagasDeVisitante: z.number().int().min(0),
+  vagasDeVisitante: z.number().int().min(0).max(10_000),
   minutosDoModoEmergencia: z.number().int().min(5).max(120),
-  limitesDeConfianca: z.object({ alta: z.number().min(0).max(1), media: z.number().min(0).max(1) }),
+  limitesDeConfianca: z
+    .object({ alta: z.number().min(0).max(1), media: z.number().min(0).max(1) })
+    .refine((l) => l.alta >= l.media, 'o limite alto não pode ser menor que o médio'),
+  /** Abrir sozinho só quando câmera e servidor concordam. */
+  exigirDuasLeituras: z.boolean(),
+  /** A saída abre pelo laço; o software só registra. */
+  saidaLivre: z.boolean(),
 });
+export type ConfiguracaoLocal = z.infer<typeof configuracaoLocalSchema>;
+
+export const CATEGORIAS = ['CARRO', 'MOTO', 'UTILITARIO', 'CAMINHAO', 'ONIBUS'] as const;
+const categoria = z.enum(CATEGORIAS);
+const placa = z.string().regex(/^[A-Z]{3}[0-9][A-Z][0-9]{2}$/, 'placa canônica (Mercosul)');
+
+export const janelaDeHorarioSchema = z.object({
+  dias: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+  inicio: z.number().int().min(0).max(1439),
+  fim: z.number().int().min(0).max(1440),
+});
+
+export const veiculoDoPacoteSchema = z.object({
+  id: uuid,
+  unidadeId: uuid,
+  placa,
+  cor: z.string().nullable(),
+  categoria: categoria.nullable(),
+  situacao: z.enum(['ATIVO', 'INATIVO', 'PENDENTE', 'REMOVIDO']),
+  bloqueadoAte: instante.nullable(),
+  bloqueioPermanente: z.boolean(),
+  unidadeAtiva: z.boolean(),
+  moradoresAtivos: z.number().int().min(0),
+  horarios: z.array(janelaDeHorarioSchema),
+});
+
+export const liberacaoDoPacoteSchema = z.object({
+  id: uuid,
+  unidadeId: uuid,
+  placa,
+  de: instante,
+  ate: instante,
+  canceladaEm: instante.nullable(),
+  unidadeAtiva: z.boolean(),
+  cor: z.string().nullable(),
+  categoria: categoria.nullable(),
+});
+
+export const emergenciaDoPacoteSchema = z.object({
+  id: uuid,
+  unidadeId: uuid.nullable(),
+  de: instante,
+  ate: instante,
+});
+
+export const portaoDoPacoteSchema = z.object({ id: uuid, nome: z.string(), sentido: z.enum(['ENTRADA', 'SAIDA']) });
 
 export const cadastrosSchema = z.object({
   condominio: z.object({ id: uuid, nome: z.string(), fuso: z.string() }),
   configuracao: configuracaoLocalSchema,
-  // Preenchidos a partir da Fase 3 (moradores, veículos, visitantes).
-  veiculos: z.array(z.unknown()),
-  liberacoesDeVisitante: z.array(z.unknown()),
+  portoes: z.array(portaoDoPacoteSchema),
+  veiculos: z.array(veiculoDoPacoteSchema),
+  liberacoesDeVisitante: z.array(liberacaoDoPacoteSchema),
+  emergencias: z.array(emergenciaDoPacoteSchema),
 });
 export type Cadastros = z.infer<typeof cadastrosSchema>;
+export type VeiculoDoPacote = z.infer<typeof veiculoDoPacoteSchema>;
+export type LiberacaoDoPacote = z.infer<typeof liberacaoDoPacoteSchema>;
+
+/** Conteúdo (`dados`) de um evento do tipo `acesso`. */
+export const dadosDeAcessoSchema = z.object({
+  portaoId: uuid.nullable(),
+  sentido: z.enum(['ENTRADA', 'SAIDA']),
+  placa: placa.nullable(),
+  confianca: z.number().min(0).max(1).nullable(),
+  cor: z.string().max(40).nullable(),
+  categoria: categoria.nullable(),
+  tipo: z.enum(['MORADOR', 'VISITANTE', 'EMERGENCIA', 'DESCONHECIDO']),
+  acao: z.enum(['ABRIR', 'CONSULTAR_PORTARIA', 'NEGAR', 'REGISTRAR']),
+  motivos: z.array(z.object({ codigo: z.string().max(60), mensagem: z.string().max(300) })).max(20),
+  unidadeId: uuid.nullable(),
+  autorizacaoId: uuid.nullable(),
+  versaoDoPacote: z.number().int().min(0),
+});
+export type DadosDeAcesso = z.infer<typeof dadosDeAcessoSchema>;
 
 /** O que a nuvem assina num pacote. */
 export interface ConteudoDoPacote {
@@ -139,6 +216,7 @@ export type MensagemDoLocal = z.infer<typeof mensagemDoLocalSchema>;
 /** Mensagens que o servidor local aceita da nuvem. */
 export const mensagemDaNuvemSchema = z.discriminatedUnion('tipo', [
   desafioSchema,
+  prontoSchema,
   pacoteSchema,
   eventosConfirmadosSchema,
   erroSchema,

@@ -1,0 +1,40 @@
+import { configuracaoLocalSchema } from '@sg/protocolo';
+import { z } from 'zod';
+
+/**
+ * Configuração do condomínio. Parte vai para o servidor local (decisão);
+ * parte só vale na nuvem (limites de cadastro).
+ * Padrões aprovados na Fase 1.
+ */
+export const configuracaoDoCondominioSchema = configuracaoLocalSchema.extend({
+  /** Prazo máximo que o morador pode dar a um visitante. */
+  prazoMaximoDeVisitanteDias: z.number().int().min(1).max(90),
+  /** Liberações vigentes ao mesmo tempo por unidade. */
+  visitantesSimultaneosPorUnidade: z.number().int().min(1).max(50),
+  /** Veículo cadastrado pelo morador precisa de aprovação da gestão? */
+  aprovacaoDeVeiculo: z.enum(['GESTAO', 'AUTOMATICA']),
+  /** Acionamentos de emergência por unidade no mês antes de alertar o síndico. */
+  emergenciasPorMesAntesDeAlertar: z.number().int().min(1).max(30),
+});
+export type ConfiguracaoDoCondominio = z.infer<typeof configuracaoDoCondominioSchema>;
+
+export const CONFIGURACAO_PADRAO: ConfiguracaoDoCondominio = {
+  diasMaximosSemSincronizar: 7,
+  visitantesPermitidos: true,
+  vagasDeVisitante: 2,
+  minutosDoModoEmergencia: 20,
+  limitesDeConfianca: { alta: 0.9, media: 0.7 },
+  exigirDuasLeituras: true,
+  saidaLivre: true,
+  prazoMaximoDeVisitanteDias: 30,
+  visitantesSimultaneosPorUnidade: 3,
+  aprovacaoDeVeiculo: 'GESTAO',
+  emergenciasPorMesAntesDeAlertar: 3,
+};
+
+/** Lê a configuração salva; o que faltar ou estiver inválido volta ao padrão aprovado. */
+export function lerConfiguracao(salva: unknown): ConfiguracaoDoCondominio {
+  const base = typeof salva === 'object' && salva != null ? salva : {};
+  const r = configuracaoDoCondominioSchema.safeParse({ ...CONFIGURACAO_PADRAO, ...base });
+  return r.success ? r.data : CONFIGURACAO_PADRAO;
+}

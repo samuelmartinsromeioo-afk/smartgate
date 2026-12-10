@@ -2,11 +2,13 @@ import { PrismaClient } from '../gerado/prisma/index.js';
 import { Agente } from './agente.js';
 import { lerChaves } from './chaves.js';
 import { inscrever } from './inscrever.js';
+import { leituraDosArgumentos } from './simulador.js';
 
 /**
  * Uso:
  *   node dist/main.js inscrever --api https://api.exemplo --token XXX
  *   node dist/main.js agente
+ *   node dist/main.js simular-leitura --placa ABC1D23 --cor prata   (simulador de câmera)
  *   node dist/main.js simular-eventos 10     (desenvolvimento: põe eventos na fila)
  */
 function argumento(nome: string): string | undefined {
@@ -41,6 +43,15 @@ async function principal(): Promise<void> {
     return;
   }
 
+  if (comando === 'simular-leitura') {
+    const r = await agente.processarLeitura(leituraDosArgumentos(process.argv.slice(3)));
+    console.log(`${r.decisao.acao} (${r.decisao.tipo})`);
+    for (const m of r.decisao.motivos) console.log(`  - ${m.mensagem}`);
+    console.log('Evento na fila; sai para a nuvem quando o agente estiver conectado.');
+    await prisma.$disconnect();
+    return;
+  }
+
   if (comando === 'agente') {
     agente.iniciar();
     const sair = () => {
@@ -52,7 +63,7 @@ async function principal(): Promise<void> {
     return;
   }
 
-  throw new Error('Comando desconhecido. Use: inscrever | agente | simular-eventos');
+  throw new Error('Comando desconhecido. Use: inscrever | agente | simular-leitura | simular-eventos');
 }
 
 principal().catch((e: unknown) => {

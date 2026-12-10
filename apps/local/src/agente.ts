@@ -1,4 +1,5 @@
 import {
+  type Cadastros,
   type ConteudoDoPacote,
   LOTE_MAXIMO_DE_EVENTOS,
   type MensagemDoLocal,
@@ -10,9 +11,11 @@ import {
   mensagemDaNuvemSchema,
   verificar,
 } from '@sg/protocolo';
+import { normalizarPlaca } from '@sg/regras';
 import { WebSocket } from 'ws';
 
 import type { PrismaClient } from '../gerado/prisma/index.js';
+import { type LeituraDoPortao, type ResultadoDoDecisor, decidirComPacote } from './decisor.js';
 import { uuidv7 } from './uuidv7.js';
 
 export const VERSAO_DO_SOFTWARE = '0.1.0';
@@ -102,6 +105,57 @@ export class Agente {
       this.agendarReconexao();
     });
     ws.on('error', (e) => this.log(`erro no canal: ${e.message}`));
+    // O ping da nuvem a cada 30 s prova que o canal está vivo.
+    ws.on('ping', () => {
+      if (this.autenticado) void this.marcarSincronizado();
+    });
+  }
+
+  private ultimaMarca = 0;
+
+  /** Registra contato confirmado com a nuvem (no máximo uma escrita por minuto). */
+  private async marcarSincronizado(agoraMesmo = false): Promise<void> {
+    if (!agoraMesmo && Date.now() - this.ultimaMarca < 60_000) return;
+    this.ultimaMarca = Date.now();
+    await this.prisma.identidade.update({ where: { id: 1 }, data: { ultimaSincronizacaoEm: new Date() } });
+  }
+
+  /**
+   * Uma passagem pelo portão: decide com o último pacote aplicado, atualiza o
+   * estado da placa e põe o evento na fila. Funciona sem internet.
+   * (O comando físico ao portão entra na Fase 5.)
+   */
+  async processarLeitura(leitura: LeituraDoPortao, agora = new Date()): Promise<ResultadoDoDecisor & { eventoId: string }> {
+    const [pacote, identidade] = await Promise.all([
+      this.prisma.pacoteAplicado.findFirst({ orderBy: { versao: 'desc' } }),
+      this.prisma.identidade.findUniqueOrThrow({ where: { id: 1 } }),
+    ]);
+    const lidaCanonica = normalizarPlaca(leitura.camera?.placa ?? '');
+    const placa = lidaCanonica.valida ? lidaCanonica.canonica : null;
+    const [estadoDaPlaca, visitantesDentro] = await Promise.all([
+      placa ? this.prisma.estadoDaPlaca.findUnique({ where: { placa } }) : null,
+      this.prisma.estadoDaPlaca.count({ where: { tipo: 'VISITANTE', ultimoSentido: 'ENTRADA' } }),
+    ]);
+    const r = decidirComPacote(
+      pacote ? { versao: pacote.versao, cadastros: pacote.cadastros as unknown as Cadastros } : null,
+      leitura,
+      {
+        ultimoSentidoDaPlaca: (estadoDaPlaca?.ultimoSentido as 'ENTRADA' | 'SAIDA' | undefined) ?? null,
+        visitantesDentro,
+        ultimaSincronizacaoEm: identidade.ultimaSincronizacaoEm,
+      },
+      agora,
+    );
+    if (r.dados.placa && (r.decisao.acao === 'ABRIR' || r.decisao.acao === 'REGISTRAR')) {
+      const tipo = r.decisao.acao === 'REGISTRAR' ? (estadoDaPlaca?.tipo ?? 'DESCONHECIDO') : r.dados.tipo;
+      await this.prisma.estadoDaPlaca.upsert({
+        where: { placa: r.dados.placa },
+        create: { placa: r.dados.placa, ultimoSentido: leitura.sentido, tipo, em: agora },
+        update: { ultimoSentido: leitura.sentido, tipo, em: agora },
+      });
+    }
+    const eventoId = await this.registrarEvento('acesso', r.dados as unknown as Record<string, unknown>, agora);
+    return { ...r, eventoId };
   }
 
   /** Espera crescente (1 s, 2 s, 4 s... até 60 s) com sorteio, para mil condomínios não voltarem juntos. */
@@ -133,17 +187,18 @@ export class Agente {
           versaoDoSoftware: VERSAO_DO_SOFTWARE,
           assinatura: assinar(this.chavePrivada, 'sg/desafio/v1', conteudo),
         });
-        // A nuvem fecha a conexão se a assinatura não valer; se não fechou, seguimos.
-        this.autenticado = true;
-        this.tentativa = 0;
         return;
       }
+      case 'pronto':
+        this.autenticado = true;
+        this.tentativa = 0;
+        return this.marcarSincronizado(true);
       case 'pacote':
         return this.aplicarPacote(m);
       case 'eventos_confirmados': {
         await this.prisma.outbox.deleteMany({ where: { id: { in: m.ids } } });
         this.emVoo = null;
-        return;
+        return this.marcarSincronizado();
       }
       case 'erro':
         this.log(`nuvem recusou: ${m.codigo}`);
@@ -181,6 +236,7 @@ export class Agente {
       data: { versao: conteudo.versao, geradoEm: new Date(conteudo.geradoEm), cadastros: conteudo.cadastros as object, assinatura },
     });
     this.log(`pacote ${conteudo.versao} aplicado`);
+    await this.marcarSincronizado(true);
     this.enviar({ tipo: 'pacote_recebido', versao: conteudo.versao });
   }
 

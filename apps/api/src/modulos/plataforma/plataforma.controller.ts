@@ -9,6 +9,7 @@ import { BancoService, type Tx } from '../../nucleo/banco/banco.service.js';
 import { PapeisDaPlataforma, UsuarioAtual, type UsuarioAutenticado } from '../../nucleo/http/guardas.js';
 import { validar } from '../../nucleo/http/validar.js';
 import { hashPassword } from '../auth/password.js';
+import { RetencaoService } from '../condominio/retencao.service.js';
 import { SyncHub } from '../sync/sync.hub.js';
 
 const condominioSchema = z.object({
@@ -36,7 +37,15 @@ export class PlataformaController {
   constructor(
     private readonly banco: BancoService,
     private readonly hub: SyncHub,
+    private readonly retencao: RetencaoService,
   ) {}
+
+  /** Roda a retenção agora (ela também roda sozinha a cada hora). */
+  @Post('manutencao/retencao')
+  @HttpCode(200)
+  aplicarRetencao() {
+    return this.retencao.executar();
+  }
 
   @Post('condominios')
   criarCondominio(@Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado, @Req() req: Request) {

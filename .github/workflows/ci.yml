@@ -49,9 +49,4 @@ jobs:
       - run: npm run build
 
       - name: Verificação ponta a ponta
-        run: |
-          node --env-file=.env apps/api/dist/main.js > api.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf localhost:4000/saude && break; sleep 1; done
-          npm run e2e
-      - if: failure()
-        run: cat api.log || true
+        run: npm run e2e

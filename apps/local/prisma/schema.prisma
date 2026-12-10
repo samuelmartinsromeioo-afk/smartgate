@@ -21,6 +21,9 @@ model Identidade {
   /// Chave da nuvem fixada na inscrição: pacote assinado por outra é recusado.
   chavePublicaDaNuvem   String   @map("chave_publica_da_nuvem")
   inscritoEm            DateTime @default(now()) @map("inscrito_em") @db.Timestamptz(3)
+  /// Último contato confirmado com a nuvem. Passado o prazo da configuração,
+  /// os cadastros contam como desatualizados (visitante vai para a portaria).
+  ultimaSincronizacaoEm DateTime? @map("ultima_sincronizacao_em") @db.Timestamptz(3)
 
   @@map("identidade")
 }
@@ -47,4 +50,16 @@ model Outbox {
 
   @@index([criadoEm])
   @@map("outbox")
+}
+
+/// Último sentido de cada placa: detecta "entrou de novo sem ter saído" e
+/// conta os visitantes que estão dentro (vagas).
+model EstadoDaPlaca {
+  placa         String   @id
+  ultimoSentido String   @map("ultimo_sentido")
+  tipo          String
+  em            DateTime @db.Timestamptz(3)
+
+  @@index([tipo, ultimoSentido])
+  @@map("estado_das_placas")
 }

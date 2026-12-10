@@ -1,0 +1,20 @@
+import { Module } from '@nestjs/common';
+
+import { SyncModule } from '../sync/sync.module.js';
+import { CondominioService } from './condominio.service.js';
+import { EmergenciasController } from './emergencias.controller.js';
+import { EuController } from './eu.controller.js';
+import { GestaoController } from './gestao.controller.js';
+import { HistoricoController } from './historico.controller.js';
+import { MoradoresController } from './moradores.controller.js';
+import { RetencaoService } from './retencao.service.js';
+import { VeiculosController } from './veiculos.controller.js';
+import { VisitantesController } from './visitantes.controller.js';
+
+@Module({
+  imports: [SyncModule],
+  controllers: [GestaoController, MoradoresController, VeiculosController, VisitantesController, EmergenciasController, HistoricoController, EuController],
+  providers: [CondominioService, RetencaoService],
+  exports: [RetencaoService],
+})
+export class CondominioModule {}
