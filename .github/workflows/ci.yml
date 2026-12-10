@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      # A API usa um papel SEM superusuário: superusuário ignora o RLS, e o
+      # teste de isolamento precisa do banco de verdade aplicando as regras.
+      - name: Preparar banco
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -c "CREATE ROLE sg_app LOGIN PASSWORD 'sg_app' NOSUPERUSER NOBYPASSRLS"
+          psql -h localhost -U postgres -c "CREATE DATABASE smartgate_dev OWNER sg_app"
+          psql -h localhost -U postgres -c "CREATE DATABASE smartgate_local_dev OWNER sg_app"
+          BANCO_BASE=postgresql://sg_app:sg_app@localhost:5432 node scripts/gerar-env.mjs
+          set -a && . ./.env && set +a
+          npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+          npx prisma migrate deploy --schema apps/local/prisma/schema.prisma
+          npm run db:generate
+
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+      - name: Verificação ponta a ponta
+        run: |
+          node --env-file=.env apps/api/dist/main.js > api.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:4000/saude && break; sleep 1; done
+          npm run e2e
+      - if: failure()
+        run: cat api.log || true

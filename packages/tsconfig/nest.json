@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "display": "SmartGate — aplicação NestJS",
+  "extends": "./base.json",
+  "compilerOptions": {
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "target": "ES2023",
+    "lib": ["ES2023"],
+
+    // O NestJS resolve dependências por metadado de tipo em tempo de execução.
+    // `isolatedModules` com `import type` elidido quebraria essa resolução, e
+    // `strictPropertyInitialization` colide com injeção por propriedade.
+    "isolatedModules": false,
+    "strictPropertyInitialization": false
+  }
+}

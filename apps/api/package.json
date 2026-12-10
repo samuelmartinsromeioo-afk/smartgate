@@ -1,0 +1,31 @@
+{
+  "name": "@sg/api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SmartGate — API central (nuvem).",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.0.1",
+    "@nestjs/core": "^11.0.1",
+    "@nestjs/jwt": "^11.0.0",
+    "@nestjs/platform-express": "^11.0.1",
+    "@prisma/client": "^6.19.3",
+    "@sg/protocolo": "*",
+    "@sg/regras": "*",
+    "argon2": "^0.41.1",
+    "helmet": "^8.0.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "ws": "^8.18.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sg/tsconfig": "*",
+    "@types/express": "^5.0.0",
+    "@types/ws": "^8.5.13"
+  }
+}

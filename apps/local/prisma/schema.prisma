@@ -1,0 +1,50 @@
+// SmartGate — banco do SERVIDOR LOCAL (no condomínio).
+// Guarda a identidade do servidor, o último pacote de cadastros aplicado e a
+// fila de saída (outbox) de eventos que ainda não chegaram à nuvem.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../gerado/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("LOCAL_DATABASE_URL")
+}
+
+/// Uma linha só (id = 1): quem este servidor é e com quem fala.
+model Identidade {
+  id                    Int      @id @default(1)
+  servidorLocalId       String   @map("servidor_local_id") @db.Uuid
+  condominioId          String   @map("condominio_id") @db.Uuid
+  apiUrl                String   @map("api_url")
+  /// Chave da nuvem fixada na inscrição: pacote assinado por outra é recusado.
+  chavePublicaDaNuvem   String   @map("chave_publica_da_nuvem")
+  inscritoEm            DateTime @default(now()) @map("inscrito_em") @db.Timestamptz(3)
+
+  @@map("identidade")
+}
+
+/// Pacotes de cadastros aplicados (o de maior versão é o vigente).
+model PacoteAplicado {
+  versao      Int      @id
+  geradoEm    DateTime @map("gerado_em") @db.Timestamptz(3)
+  aplicadoEm  DateTime @default(now()) @map("aplicado_em") @db.Timestamptz(3)
+  cadastros   Json
+  assinatura  String
+
+  @@map("pacotes_aplicados")
+}
+
+/// Eventos a enviar. Sai da fila só quando a nuvem confirma o id.
+model Outbox {
+  id          String   @id @db.Uuid
+  tipo        String
+  ocorridoEm  DateTime @map("ocorrido_em") @db.Timestamptz(3)
+  dados       Json
+  criadoEm    DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  tentativas  Int      @default(0)
+
+  @@index([criadoEm])
+  @@map("outbox")
+}

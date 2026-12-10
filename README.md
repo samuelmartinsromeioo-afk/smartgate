@@ -2,7 +2,37 @@
 
 Plataforma de controle de acesso veicular para condomínios (leitura de placa, visitantes com prazo, portaria em tempo real, emergência e operação local sem internet).
 
-Estado: **Fases 0 e 1 entregues, aguardando aprovação.** Nenhum código ainda.
+Estado: **Fase 2 (fundação) entregue, aguardando validação.** Fases 0 e 1 aprovadas.
+
+## O que existe
+
+| Parte | Onde | O que faz |
+|---|---|---|
+| Regras de acesso | `packages/regras` | Decide abrir / negar / chamar a portaria; função pura testada caso a caso; placas antigas e Mercosul, sem "corrigir" caractere ambíguo |
+| Protocolo | `packages/protocolo` | Mensagens nuvem ↔ condomínio e assinaturas Ed25519 |
+| API da nuvem | `apps/api` | Login com MFA obrigatório para gestão, sessões com detecção de roubo de token, isolamento entre condomínios no próprio banco (RLS), auditoria imutável, cadastro e revogação de servidores locais, canal de sincronização |
+| Servidor local | `apps/local` | Instalação por token de uso único, só aplica pacote assinado pela nuvem, fila de eventos (outbox) que entrega cada evento exatamente uma vez |
+
+## Como rodar (desenvolvimento)
+
+Pré-requisitos: Node 22+ e PostgreSQL 17 com um usuário **sem** superusuário (superusuário ignora o RLS).
+
+```bash
+npm install
+BANCO_BASE="postgresql://usuario:senha@localhost:5432" npm run gerar-env   # .env com segredos novos
+npm run db:migrate && npm run db:migrate:local
+npm run db:seed          # superadmin; credenciais em credenciais/superadmin.txt (fora do git)
+npm run build
+node --env-file=.env apps/api/dist/main.js     # API na porta 4000
+npm test                 # testes de unidade
+npm run e2e              # verificação ponta a ponta (com a API rodando)
+```
+
+Instalar um servidor local: gere o token em `POST /plataforma/condominios/:id/servidores-locais` e rode `npm run inscrever -w @sg/local -- --api <URL> --token <TOKEN>`; depois `npm run agente -w @sg/local`.
+
+**Antes de produção:** separar o papel do banco que roda as migrações (dono das tabelas) do papel que a API usa (sem poder de `ALTER TABLE`), para que nem uma injeção de SQL consiga desligar o RLS.
+
+## Documentos
 
 | Documento | Conteúdo |
 |---|---|

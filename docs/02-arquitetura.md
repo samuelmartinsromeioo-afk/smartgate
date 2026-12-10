@@ -49,7 +49,7 @@ flowchart LR
   SENS --> CTRL
   CHAVE --> AUT
   SRV <--> PORT
-  SRV -- "conexão de saída, mTLS" --> API
+  SRV -- "conexão de saída, TLS + chave Ed25519" --> API
   API --- DB
   API --> PUSH --> APP
   APP --> API
@@ -177,8 +177,8 @@ Estados especiais, a partir de qualquer estado: `BLOQUEADO` (por um administrado
 | Aspecto | Decisão |
 |---|---|
 | Quem conecta | O **servidor local**, por conexão de saída (WebSocket sobre TLS na porta 443). Nenhuma porta aberta no roteador |
-| Identidade | Certificado próprio por servidor (mTLS), emitido na instalação e revogável pelo painel do superadministrador |
-| Da nuvem para o local | Cadastros em **pacotes versionados e assinados** (Ed25519); o servidor só aplica pacote com assinatura válida e versão maior que a atual |
+| Identidade | **Par de chaves Ed25519 por servidor**, gerado na própria máquina na instalação. A nuvem recebe só a chave pública, trocada por um **token de instalação de uso único** (24 h, guardado só como hash). A cada conexão, dentro do TLS, a nuvem manda um desafio aleatório e o servidor devolve a assinatura (validade de 30 s). Revogável pelo painel: a conexão aberta cai na hora. *Mudança da Fase 2: substitui o mTLS com certificado X.509 — dá a mesma garantia sem manter uma autoridade certificadora e funciona atrás de qualquer proxy ou balanceador, que costumam terminar o TLS e quebrar o mTLS.* |
+| Da nuvem para o local | Cadastros em **pacotes versionados e assinados** (Ed25519). O servidor fixa a chave pública da nuvem na instalação e só aplica pacote assinado por ela, endereçado a ele mesmo e com versão maior que a atual; pacote recusado vira evento de diagnóstico |
 | Do local para a nuvem | **Outbox**: cada evento tem ID único (UUIDv7) e vai numa fila no banco local; a nuvem confirma por ID; reenvio é idempotente |
 | Relógio | NTP com várias fontes + relógio da placa-mãe com bateria; alerta se o relógio pular |
 | Cache offline | Validade máxima configurável (padrão proposto: 7 dias sem sincronizar). Passado o prazo, **moradores continuam** e **visitantes novos não entram sem a portaria**. Política a aprovar pelo condomínio |

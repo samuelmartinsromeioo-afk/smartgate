@@ -1,0 +1,199 @@
+// SmartGate — banco da NUVEM.
+//
+// Isolamento entre condomínios em duas camadas:
+//  1. o código só lê dados de condomínio por BancoService.comCondominio(), que
+//     filtra pelo condomínio da sessão;
+//  2. o PostgreSQL aplica Row-Level Security (FORCE) nas tabelas com
+//     condominium_id: sem o contexto certo na transação, a linha não existe.
+//     Esquecer o contexto falha FECHADO (nada aparece), nunca aberto.
+//
+// As políticas, os gatilhos de imutabilidade e o papel do banco estão na
+// migração SQL, não aqui: o Prisma não descreve RLS.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SituacaoDoCondominio {
+  ATIVO
+  SUSPENSO
+  DESATIVADO
+}
+
+enum SituacaoDoUsuario {
+  ATIVO
+  BLOQUEADO
+  DESATIVADO
+}
+
+/// Papéis. SUPERADMIN é global (condominium_id nulo); os demais, por condomínio.
+enum Papel {
+  SUPERADMIN
+  SUPORTE
+  ADMIN_CONDOMINIO
+  SINDICO
+  PORTEIRO
+  MORADOR
+}
+
+model Condominio {
+  id                  String               @id @default(uuid()) @db.Uuid
+  nome                String
+  cnpj                String?
+  fuso                String               @default("America/Sao_Paulo")
+  situacao            SituacaoDoCondominio @default(ATIVO)
+  /// Sobe a cada mudança de cadastro: é a versão do pacote entregue ao servidor local.
+  versaoDosCadastros  Int                  @default(1) @map("versao_dos_cadastros")
+  configuracao        Json                 @default("{}")
+  criadoEm            DateTime             @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm        DateTime             @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+
+  papeis              PapelDoUsuario[]
+  servidoresLocais    ServidorLocal[]
+  eventos             EventoRecebido[]
+
+  @@map("condominiums")
+}
+
+model Usuario {
+  id                    String            @id @default(uuid()) @db.Uuid
+  email                 String            @unique
+  nome                  String
+  senhaHash             String            @map("senha_hash")
+  situacao              SituacaoDoUsuario @default(ATIVO)
+  falhasDeLogin         Int               @default(0) @map("falhas_de_login")
+  bloqueadoAte          DateTime?         @map("bloqueado_ate") @db.Timestamptz(3)
+  /// Segredo TOTP cifrado (AES-256-GCM, CHAVE_DE_CIFRA).
+  mfaSegredo            String?           @map("mfa_segredo")
+  mfaSegredoPendente    String?           @map("mfa_segredo_pendente")
+  mfaAtivadoEm          DateTime?         @map("mfa_ativado_em") @db.Timestamptz(3)
+  /// Último contador TOTP aceito: impede reusar o mesmo código na janela.
+  mfaUltimoContador     Int?              @map("mfa_ultimo_contador")
+  /// HMAC dos códigos de recuperação ainda não usados.
+  codigosDeRecuperacao  String[]          @default([]) @map("codigos_de_recuperacao")
+  criadoEm              DateTime          @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm          DateTime          @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+
+  papeis                PapelDoUsuario[]
+  sessoes               Sessao[]
+
+  @@map("users")
+}
+
+model PapelDoUsuario {
+  id            String      @id @default(uuid()) @db.Uuid
+  usuarioId     String      @map("user_id") @db.Uuid
+  /// Nulo só para SUPERADMIN e SUPORTE (papéis da plataforma).
+  condominioId  String?     @map("condominium_id") @db.Uuid
+  papel         Papel
+  criadoEm      DateTime    @default(now()) @map("criado_em") @db.Timestamptz(3)
+
+  usuario       Usuario     @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  condominio    Condominio? @relation(fields: [condominioId], references: [id], onDelete: Restrict)
+
+  @@unique([usuarioId, condominioId, papel])
+  @@index([condominioId])
+  @@map("user_roles")
+}
+
+/// Sessão de login. O refresh token roda a cada uso; o reuso de um token já
+/// trocado revoga a família inteira (sinal de roubo).
+model Sessao {
+  id              String    @id @default(uuid()) @db.Uuid
+  usuarioId       String    @map("user_id") @db.Uuid
+  familia         String    @db.Uuid
+  /// SHA-256 do refresh token; o token em si nunca é guardado.
+  tokenHash       String    @unique @map("token_hash")
+  criadaEm        DateTime  @default(now()) @map("criada_em") @db.Timestamptz(3)
+  expiraEm        DateTime  @map("expira_em") @db.Timestamptz(3)
+  substituidaEm   DateTime? @map("substituida_em") @db.Timestamptz(3)
+  revogadaEm      DateTime? @map("revogada_em") @db.Timestamptz(3)
+  motivoRevogacao String?   @map("motivo_revogacao")
+  ip              String?
+  agente          String?
+
+  usuario         Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId, revogadaEm])
+  @@index([familia])
+  @@map("sessions")
+}
+
+model ServidorLocal {
+  id                  String     @id @default(uuid()) @db.Uuid
+  condominioId        String     @map("condominium_id") @db.Uuid
+  nome                String
+  /// Chave pública Ed25519 (SPKI base64), definida na inscrição.
+  chavePublica        String?    @map("chave_publica")
+  inscritoEm          DateTime?  @map("inscrito_em") @db.Timestamptz(3)
+  revogadoEm          DateTime?  @map("revogado_em") @db.Timestamptz(3)
+  ultimoContatoEm     DateTime?  @map("ultimo_contato_em") @db.Timestamptz(3)
+  versaoAplicada      Int        @default(0) @map("versao_aplicada")
+  versaoDoSoftware    String?    @map("versao_do_software")
+  criadoEm            DateTime   @default(now()) @map("criado_em") @db.Timestamptz(3)
+
+  condominio          Condominio @relation(fields: [condominioId], references: [id], onDelete: Restrict)
+  inscricoes          TokenDeInscricao[]
+
+  @@index([condominioId])
+  @@map("local_servers")
+}
+
+/// Token de uso único para instalar um servidor local. Guardado só como hash.
+model TokenDeInscricao {
+  id              String        @id @default(uuid()) @db.Uuid
+  condominioId    String        @map("condominium_id") @db.Uuid
+  servidorLocalId String        @map("local_server_id") @db.Uuid
+  tokenHash       String        @unique @map("token_hash")
+  expiraEm        DateTime      @map("expira_em") @db.Timestamptz(3)
+  usadoEm         DateTime?     @map("usado_em") @db.Timestamptz(3)
+  criadoPor       String        @map("criado_por") @db.Uuid
+  criadoEm        DateTime      @default(now()) @map("criado_em") @db.Timestamptz(3)
+
+  servidorLocal   ServidorLocal @relation(fields: [servidorLocalId], references: [id], onDelete: Cascade)
+
+  @@index([condominioId])
+  @@map("local_server_enrollments")
+}
+
+/// Eventos recebidos dos servidores locais. O id vem do servidor local e é a
+/// chave de idempotência: reenviar não duplica. Somente inserção.
+model EventoRecebido {
+  id              String     @id @db.Uuid
+  condominioId    String     @map("condominium_id") @db.Uuid
+  servidorLocalId String     @map("local_server_id") @db.Uuid
+  tipo            String
+  ocorridoEm      DateTime   @map("ocorrido_em") @db.Timestamptz(3)
+  recebidoEm      DateTime   @default(now()) @map("recebido_em") @db.Timestamptz(3)
+  dados           Json
+
+  condominio      Condominio @relation(fields: [condominioId], references: [id], onDelete: Restrict)
+
+  @@index([condominioId, ocorridoEm])
+  @@map("local_sync_events")
+}
+
+/// Trilha de auditoria. Somente inserção (gatilho no banco).
+model RegistroDeAuditoria {
+  id            String   @id @default(uuid()) @db.Uuid
+  /// Nulo para ações da plataforma.
+  condominioId  String?  @map("condominium_id") @db.Uuid
+  autorId       String?  @map("actor_id") @db.Uuid
+  acao          String
+  entidade      String?
+  entidadeId    String?  @map("entity_id")
+  antes         Json?
+  depois        Json?
+  ip            String?
+  criadoEm      DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+
+  @@index([condominioId, criadoEm])
+  @@index([autorId, criadoEm])
+  @@index([acao, criadoEm])
+  @@map("audit_logs")
+}

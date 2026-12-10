@@ -1,0 +1,21 @@
+{
+  "//": "Usada pelo editor e pelo Vitest (esbuild). Apps e pacotes têm a sua própria.",
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "paths": {
+      "@sg/protocolo": ["./packages/protocolo/src/index.ts"],
+      "@sg/regras": ["./packages/regras/src/index.ts"]
+    }
+  },
+  "exclude": ["node_modules", "**/dist/**"]
+}

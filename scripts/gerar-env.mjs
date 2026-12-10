@@ -1,0 +1,33 @@
+// Gera o .env de um ambiente com segredos novos. Não imprime nenhum segredo.
+// Uso: BANCO_BASE="postgresql://usuario:senha@host:5432" node scripts/gerar-env.mjs [arquivo]
+import { existsSync, writeFileSync } from 'node:fs';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+
+const arquivo = process.argv[2] ?? '.env';
+if (existsSync(arquivo)) {
+  console.error(`${arquivo} já existe; não sobrescrevo segredos. Apague-o antes, se for mesmo o caso.`);
+  process.exit(1);
+}
+const base = process.env.BANCO_BASE;
+if (!base) {
+  console.error('Defina BANCO_BASE (ex.: postgresql://usuario:senha@localhost:5432).');
+  process.exit(1);
+}
+const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+const linhas = [
+  '# Gerado por scripts/gerar-env.mjs. NUNCA versionar.',
+  'NODE_ENV=development',
+  'PORTA=4000',
+  `DATABASE_URL=${base}/smartgate_dev`,
+  `LOCAL_DATABASE_URL=${base}/smartgate_local_dev`,
+  `JWT_SEGREDO=${randomBytes(48).toString('base64')}`,
+  `CHAVE_DE_CIFRA=${randomBytes(32).toString('base64')}`,
+  '# Chave com que a nuvem assina os pacotes de cadastros (Ed25519).',
+  `NUVEM_CHAVE_PRIVADA=${privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64')}`,
+  `NUVEM_CHAVE_PUBLICA=${publicKey.export({ type: 'spki', format: 'der' }).toString('base64')}`,
+  '# Quantos proxies confiáveis há na frente da API (0 = acesso direto).',
+  'TRUST_PROXY=0',
+  '',
+];
+writeFileSync(arquivo, linhas.join('\n'), { mode: 0o600 });
+console.log(`${arquivo} criado com segredos novos.`);

@@ -1,0 +1,57 @@
+{
+  "name": "smartgate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SmartGate — controle de acesso veicular por leitura de placa para condomínios.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/api",
+    "apps/local"
+  ],
+  "scripts": {
+    "//ordem": "Os pacotes compilam antes dos apps, que os resolvem por node_modules apontando para dist.",
+    "build:packages": "npm run build -w @sg/protocolo && npm run build -w @sg/regras",
+    "build": "npm run build:packages && npm run build -w @sg/api && npm run build -w @sg/local",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "npm run build:packages && npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "db:generate": "prisma generate --schema apps/api/prisma/schema.prisma && prisma generate --schema apps/local/prisma/schema.prisma",
+    "db:migrate": "prisma migrate dev --schema apps/api/prisma/schema.prisma",
+    "db:migrate:local": "prisma migrate dev --schema apps/local/prisma/schema.prisma",
+    "db:deploy": "prisma migrate deploy --schema apps/api/prisma/schema.prisma && prisma migrate deploy --schema apps/local/prisma/schema.prisma",
+    "db:seed": "tsx --env-file-if-exists=.env apps/api/prisma/seed.ts",
+    "ci": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "e2e": "tsx --env-file-if-exists=.env scripts/e2e/verifica-fase2.ts",
+    "gerar-env": "node scripts/gerar-env.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/node": "^22.10.2",
+    "eslint": "^9.17.0",
+    "prisma": "^6.19.3",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.1",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "prisma@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
+    "esbuild@0.28.2": true,
+    "esbuild@0.21.5": true,
+    "@prisma/client@6.19.3": true,
+    "argon2@0.41.1": true,
+    "@scarf/scarf": false
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.6",
+      "deepmerge-ts": "8.0.2"
+    }
+  }
+}

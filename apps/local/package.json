@@ -1,0 +1,24 @@
+{
+  "name": "@sg/local",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SmartGate — servidor local do condomínio (decide, registra e sincroniza).",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/main.js",
+    "inscrever": "node --env-file-if-exists=../../.env dist/main.js inscrever",
+    "agente": "node --env-file-if-exists=../../.env dist/main.js agente"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3",
+    "@sg/protocolo": "*",
+    "@sg/regras": "*",
+    "ws": "^8.18.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sg/tsconfig": "*",
+    "@types/ws": "^8.5.13"
+  }
+}
