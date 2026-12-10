@@ -8,6 +8,11 @@
  *
  * Regra de ouro: na dúvida, não abre sozinho; o caso vai para uma pessoa.
  *
+ * Regra de privacidade: a MENSAGEM de um motivo nunca contém a placa. Ela é
+ * gravada em texto claro no histórico e no evento bruto, enquanto a placa só
+ * pode existir cifrada, num campo próprio (LGPD, docs/04). A placa da decisão
+ * vai em `Decisao.placa`, que a nuvem cifra.
+ *
  * Ações:
  *   ABRIR              tudo confere; o servidor pede a abertura à controladora
  *   CONSULTAR_PORTARIA há dúvida; o porteiro decide (e o motivo aparece para ele)
@@ -29,6 +34,21 @@ export type CodigoDoMotivo =
   | 'VIATURA_SEM_EMERGENCIA'
   | 'SAIDA_LIVRE'
   | 'PLACA_ILEGIVEL'
+  // Observações do reconhecimento (Fase 4): qualidade da captura, consenso
+  // entre quadros e indícios de fraude. Chegam em `alertas`.
+  | 'SEM_PLACA'
+  | 'PLACA_PEQUENA'
+  | 'IMAGEM_SEM_NITIDEZ'
+  | 'PLACA_INCOMPLETA'
+  | 'FORMATO_INVALIDO'
+  | 'CONFIANCA_AUSENTE'
+  | 'CARACTERE_DUVIDOSO'
+  | 'QUADROS_DIVERGENTES'
+  | 'AMBIGUIDADE_ENTRE_QUADROS'
+  | 'POSSIVEL_CARONA'
+  | 'PLACA_EM_DOIS_PORTOES'
+  | 'TENTATIVAS_REPETIDAS'
+  | 'VERIFICACAO_REFORCADA'
   | 'CONFIANCA_MEDIA'
   | 'CONFIANCA_BAIXA'
   | 'SEGUNDA_LEITURA_INDISPONIVEL'
@@ -96,6 +116,17 @@ export interface EntradaDaDecisao {
 
   /** Os cadastros locais passaram da validade máxima sem sincronizar. */
   readonly cadastrosDesatualizados: boolean;
+
+  /**
+   * Observações do reconhecimento sobre ESTA passagem (qualidade da captura,
+   * divergência entre quadros, carona, mesma placa em dois portões, tentativas
+   * repetidas). Toda observação é dúvida: com qualquer uma delas o portão não
+   * abre sozinho — o caso vai para a portaria com o motivo à vista.
+   *
+   * Exceção única: emergência confirmada por uma pessoa continua abrindo
+   * (prioridade 1, segurança física); a observação fica registrada no evento.
+   */
+  readonly alertas?: readonly Motivo[];
 
   /** Veículo de morador com esta placa (já buscado pela placa canônica). */
   readonly veiculo: VeiculoCadastrado | null;
@@ -200,7 +231,10 @@ export function decidirAcesso(e: EntradaDaDecisao): Decisao {
           m('PORTAO_INDISPONIVEL', 'Emergência confirmada, mas o portão não está apto: abrir manualmente.'),
         ]);
       }
-      return decisao('ABRIR', 'EMERGENCIA', null, [m('EMERGENCIA_CONFIRMADA', 'Emergência acionada por morador ou síndico.')]);
+      return decisao('ABRIR', 'EMERGENCIA', null, [
+        m('EMERGENCIA_CONFIRMADA', 'Emergência acionada por morador ou síndico.'),
+        ...(e.alertas ?? []),
+      ]);
     }
     return decisao('CONSULTAR_PORTARIA', 'EMERGENCIA', null, [
       m('VIATURA_SEM_EMERGENCIA', 'Veículo de emergência no portão sem emergência acionada: confirme antes de abrir.'),
@@ -210,7 +244,10 @@ export function decidirAcesso(e: EntradaDaDecisao): Decisao {
   // 2. Saída livre: o portão abre pelo laço, sem depender do software.
   if (e.sentido === 'SAIDA' && e.configuracao.saidaLivre) {
     const lida = e.leituraDaCamera ? normalizarPlaca(e.leituraDaCamera.placa) : null;
-    return decisao('REGISTRAR', 'DESCONHECIDO', lida?.valida ? lida.canonica : null, [m('SAIDA_LIVRE', 'Saída registrada.')]);
+    return decisao('REGISTRAR', 'DESCONHECIDO', lida?.valida ? lida.canonica : null, [
+      m('SAIDA_LIVRE', 'Saída registrada.'),
+      ...(e.alertas ?? []),
+    ]);
   }
 
   // 3. Portão precisa estar apto a receber comando.
@@ -221,17 +258,20 @@ export function decidirAcesso(e: EntradaDaDecisao): Decisao {
   // 4. Leitura da placa.
   const camera = e.leituraDaCamera ? normalizarPlaca(e.leituraDaCamera.placa) : null;
   if (e.leituraDaCamera == null || camera == null || !camera.valida) {
-    return decisao('CONSULTAR_PORTARIA', 'DESCONHECIDO', null, [m('PLACA_ILEGIVEL', 'Placa não lida ou fora do formato brasileiro.')]);
+    return decisao('CONSULTAR_PORTARIA', 'DESCONHECIDO', null, [
+      m('PLACA_ILEGIVEL', 'Placa não lida ou fora do formato brasileiro.'),
+      ...(e.alertas ?? []),
+    ]);
   }
   const placa = camera.canonica;
 
-  const duvidas: Motivo[] = [];
+  const duvidas: Motivo[] = [...(e.alertas ?? [])];
   let confianca = e.leituraDaCamera.confianca;
 
   if (e.leituraDoServidor != null) {
     const servidor = normalizarPlaca(e.leituraDoServidor.placa);
     if (!servidor.valida || servidor.canonica !== placa) {
-      duvidas.push(m('LEITURAS_DIVERGENTES', `A câmera leu ${camera.placa} e o servidor leu ${e.leituraDoServidor.placa}.`));
+      duvidas.push(m('LEITURAS_DIVERGENTES', 'A câmera e o serviço de reconhecimento leram placas diferentes.'));
     }
     confianca = Math.min(confianca, e.leituraDoServidor.confianca);
   } else if (e.configuracao.exigirDuasLeituras) {
@@ -255,7 +295,8 @@ export function decidirAcesso(e: EntradaDaDecisao): Decisao {
     if (v.horarios.length > 0 && !v.horarios.some((j) => dentroDaJanela(j, e.horaLocal.diaDaSemana, e.horaLocal.minutos))) {
       negativas.push(m('FORA_DO_HORARIO', 'Fora do horário permitido para este veículo.'));
     }
-    if (negativas.length > 0) return decisao('NEGAR', 'MORADOR', placa, negativas, v.id);
+    // Negado: as observações do reconhecimento entram no evento, para a análise depois.
+    if (negativas.length > 0) return decisao('NEGAR', 'MORADOR', placa, [...negativas, ...(e.alertas ?? [])], v.id);
 
     duvidas.push(...indiciosDeClone(e, v.cor, v.categoria));
     if (e.sentido === 'ENTRADA' && e.ultimoSentido === 'ENTRADA') {
@@ -281,7 +322,7 @@ export function decidirAcesso(e: EntradaDaDecisao): Decisao {
       if (e.liberacoes.some((l) => l.canceladaEm == null && e.agora >= l.ate)) motivos.push(m('VISITANTE_VENCIDO', 'A liberação deste visitante venceu.'));
       if (e.liberacoes.some((l) => l.canceladaEm == null && e.agora < l.de)) motivos.push(m('VISITANTE_AINDA_NAO_VALIDO', 'A liberação deste visitante ainda não começou.'));
       if (e.liberacoes.some((l) => !l.unidadeAtiva)) motivos.push(m('UNIDADE_INATIVA', 'A unidade que liberou o visitante não está ativa.'));
-      return decisao('NEGAR', 'VISITANTE', placa, motivos);
+      return decisao('NEGAR', 'VISITANTE', placa, [...motivos, ...(e.alertas ?? [])]);
     }
     if (e.cadastrosDesatualizados) {
       duvidas.push(m('CADASTROS_DESATUALIZADOS', 'Cadastros sem sincronizar além do prazo: visitante passa pela portaria.'));

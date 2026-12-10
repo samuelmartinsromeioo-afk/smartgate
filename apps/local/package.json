@@ -12,7 +12,9 @@
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
+    "@sg/drivers": "*",
     "@sg/protocolo": "*",
+    "@sg/reconhecimento": "*",
     "@sg/regras": "*",
     "ws": "^8.18.0",
     "zod": "^4.6.7"

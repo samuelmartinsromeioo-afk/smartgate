@@ -1,0 +1,13 @@
+{
+  "name": "@sg/reconhecimento",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SmartGate — captura, leitura da placa, confiança e fraude: puro, sem I/O.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "files": ["dist"],
+  "scripts": { "build": "tsc -p tsconfig.json", "typecheck": "tsc -p tsconfig.json --noEmit" },
+  "dependencies": { "@sg/regras": "*" },
+  "devDependencies": { "@sg/tsconfig": "*" }
+}

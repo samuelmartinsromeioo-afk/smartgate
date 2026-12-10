@@ -65,6 +65,22 @@ export const configuracaoLocalSchema = z.object({
   exigirDuasLeituras: z.boolean(),
   /** A saída abre pelo laço; o software só registra. */
   saidaLivre: z.boolean(),
+  /** Limites do reconhecimento (Fase 4). Ajustados com medição no local. */
+  reconhecimento: z.object({
+    larguraMinimaDaPlacaPx: z.number().int().min(0).max(4_000),
+    nitidezMinima: z.number().min(0).max(1),
+    confiancaMinimaDoCaractere: z.number().min(0).max(1),
+    luminanciaMinimaParaCor: z.number().min(0).max(1),
+    silencioDaPassagemMs: z.number().int().min(100).max(30_000),
+    duracaoMaximaDaPassagemMs: z.number().int().min(500).max(120_000),
+    quadrosMaximosPorPassagem: z.number().int().min(1).max(500),
+    leituraRepetidaMs: z.number().int().min(0).max(600_000),
+    caronaMs: z.number().int().min(0).max(120_000),
+    doisPortoesMs: z.number().int().min(0).max(600_000),
+    tentativasAntesDeAlertar: z.number().int().min(1).max(50),
+    janelaDeTentativasMs: z.number().int().min(10_000).max(3_600_000),
+    verificacaoReforcadaMs: z.number().int().min(0).max(86_400_000),
+  }),
 });
 export type ConfiguracaoLocal = z.infer<typeof configuracaoLocalSchema>;
 
@@ -139,8 +155,32 @@ export const dadosDeAcessoSchema = z.object({
   unidadeId: uuid.nullable(),
   autorizacaoId: uuid.nullable(),
   versaoDoPacote: z.number().int().min(0),
+  // Fase 4: de onde saiu a leitura. Informativo, para medir a instalação.
+  camera: z.string().max(60).nullish(),
+  quadros: z.number().int().min(0).max(1_000).nullish(),
+  quadrosLegiveis: z.number().int().min(0).max(1_000).nullish(),
+  /** Confiança da segunda leitura (serviço de reconhecimento), quando houve. */
+  confiancaDoServidor: z.number().min(0).max(1).nullish(),
 });
 export type DadosDeAcesso = z.infer<typeof dadosDeAcessoSchema>;
+
+/**
+ * Conteúdo (`dados`) de um evento do tipo `reconhecimento`: captura que NÃO
+ * virou decisão (evento repetido da câmera, leitura repetida do mesmo veículo,
+ * corpo fora do contrato do driver). Serve para medir e ajustar a instalação —
+ * nenhum deles abre ou nega nada.
+ */
+export const dadosDeReconhecimentoSchema = z.object({
+  camera: z.string().max(60),
+  portaoId: uuid.nullable(),
+  sentido: z.enum(['ENTRADA', 'SAIDA']).nullable(),
+  codigo: z.string().max(60),
+  mensagem: z.string().max(300),
+  /** Sai daqui cifrada: a nuvem guarda só o índice cego no evento bruto. */
+  placa: placa.nullish(),
+  quadros: z.number().int().min(0).max(1_000).nullish(),
+});
+export type DadosDeReconhecimento = z.infer<typeof dadosDeReconhecimentoSchema>;
 
 /** O que a nuvem assina num pacote. */
 export interface ConteudoDoPacote {

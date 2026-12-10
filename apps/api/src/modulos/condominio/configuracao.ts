@@ -1,4 +1,5 @@
 import { configuracaoLocalSchema } from '@sg/protocolo';
+import { RECONHECIMENTO_PADRAO } from '@sg/reconhecimento';
 import { z } from 'zod';
 
 /**
@@ -26,6 +27,9 @@ export const CONFIGURACAO_PADRAO: ConfiguracaoDoCondominio = {
   limitesDeConfianca: { alta: 0.9, media: 0.7 },
   exigirDuasLeituras: true,
   saidaLivre: true,
+  // Ponto de partida do reconhecimento; os números finais vêm da medição no
+  // local (docs/01 §3). O pacote @sg/reconhecimento é a fonte única deles.
+  reconhecimento: RECONHECIMENTO_PADRAO,
   prazoMaximoDeVisitanteDias: 30,
   visitantesSimultaneosPorUnidade: 3,
   aprovacaoDeVeiculo: 'GESTAO',

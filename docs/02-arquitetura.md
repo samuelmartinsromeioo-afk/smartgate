@@ -211,17 +211,26 @@ smartgate/
 ├── packages/
 │   ├── regras/          ← decisão de acesso (pura, 100% testada): usada pela nuvem e pelo local
 │   ├── protocolo/       ← mensagens nuvem ↔ local, assinaturas, versões
-│   └── drivers/         ← câmeras e controladoras (Intelbras, Hikvision, Control iD, simulador)
+│   ├── reconhecimento/  ← quadro → passagem: qualidade, consenso, confiança, fraude (puro)
+│   └── drivers/         ← câmeras e controladoras (Hikvision, Control iD, contrato genérico)
 ├── apps/
 │   ├── api/             ← NestJS, modo "nuvem"
-│   ├── local/           ← NestJS, modo "servidor local"
+│   ├── local/           ← servidor local: canal com a nuvem, receptor de câmeras, decisão
 │   ├── web/             ← painéis + portaria (React)
 │   ├── app/             ← app do morador (Expo)
-│   ├── reconhecimento/  ← Python
-│   └── simulador/       ← câmera, controladora e portão falsos
+│   └── reconhecimento/  ← Python: segunda leitura (depende de autorização para baixar os pesos)
 ├── infra/               ← docker-compose, instalador do servidor local, backup
 └── docs/
 ```
+
+**Mudou em relação ao plano da Fase 1:** o reconhecimento virou dois pedaços em
+vez de um app Python só. A parte que decide o que a leitura vale (qualidade,
+consenso entre quadros, confiança, indício de fraude) é TypeScript puro em
+`packages/reconhecimento`, testável sem câmera e sem modelo; o Python fica
+apenas com a segunda leitura da imagem, atrás de um contrato HTTP. O simulador
+não é um app: é um formato de cenário lido pelo próprio servidor local
+(`apps/local/cenarios`), e cada cenário também roda como teste. Detalhes em
+[07-fase4-reconhecimento.md](07-fase4-reconhecimento.md).
 
 ---
 

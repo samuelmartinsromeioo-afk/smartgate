@@ -3,6 +3,7 @@ import {
   type CategoriaDeVeiculo,
   type Decisao,
   type Leitura,
+  type Motivo,
   type Sentido,
   decidirAcesso,
   horaLocal,
@@ -21,6 +22,16 @@ export interface LeituraDoPortao {
   readonly categoria: CategoriaDeVeiculo | null;
   readonly viaturaDetectada: boolean;
   readonly portaoApto: boolean;
+  /**
+   * Observações do reconhecimento sobre esta passagem (Fase 4): qualidade da
+   * captura, divergência entre quadros, carona, dois portões, insistência.
+   * Qualquer uma delas é dúvida e leva o caso à portaria.
+   */
+  readonly alertas?: readonly Motivo[];
+  /** De onde saiu a leitura, para medir a instalação. Não decide nada. */
+  readonly nomeDaCamera?: string;
+  readonly quadros?: number;
+  readonly quadrosLegiveis?: number;
 }
 
 export interface EstadoLocal {
@@ -68,6 +79,7 @@ export function decidirComPacote(
     portaoApto: leitura.portaoApto,
     leituraDaCamera: leitura.camera,
     leituraDoServidor: leitura.servidor,
+    ...(leitura.alertas ? { alertas: leitura.alertas } : {}),
     cor: leitura.cor,
     corConfiavel: leitura.corConfiavel,
     categoria: leitura.categoria,
@@ -137,6 +149,10 @@ export function decidirComPacote(
       unidadeId,
       autorizacaoId,
       versaoDoPacote: pacote?.versao ?? 0,
+      camera: leitura.nomeDaCamera ?? null,
+      quadros: leitura.quadros ?? null,
+      quadrosLegiveis: leitura.quadrosLegiveis ?? null,
+      confiancaDoServidor: leitura.servidor?.confianca ?? null,
     },
   };
 }

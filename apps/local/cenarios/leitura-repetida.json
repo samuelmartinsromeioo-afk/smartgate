@@ -1,0 +1,13 @@
+{
+  "nome": "carro parado na frente da câmera",
+  "descricao": "A câmera repete a mesma placa por 40 s (portão fechado, fila). Sai UMA decisão; o resto é descartado como leitura repetida e fica no evento de reconhecimento.",
+  "camera": "cam-entrada",
+  "sentido": "ENTRADA",
+  "quadros": [
+    { "apos": 0, "placa": "ABC1D23", "confianca": 0.95 },
+    { "apos": 300, "placa": "ABC1D23", "confianca": 0.95 },
+    { "apos": 3000, "placa": "ABC1D23", "confianca": 0.95 },
+    { "apos": 6000, "placa": "ABC1D23", "confianca": 0.95 },
+    { "apos": 20000, "placa": "ABC1D23", "confianca": 0.95 }
+  ]
+}

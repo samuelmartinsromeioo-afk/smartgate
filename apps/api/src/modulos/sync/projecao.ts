@@ -7,6 +7,17 @@ import { hashDaPlaca } from '../condominio/placas.js';
 
 const SENTIDO = { ENTRADA: 'entrou', SAIDA: 'saiu' } as const;
 
+/** Motivos que indicam placa clonada: cor/tipo diferente do cadastro, ou a
+ *  mesma placa em dois portões quase junto (um carro não está em dois lugares). */
+const CLONE = ['COR_DIVERGENTE', 'CATEGORIA_DIVERGENTE', 'PLACA_EM_DOIS_PORTOES'];
+
+/** Indícios que o reconhecimento levanta e que uma pessoa precisa olhar. */
+const FRAUDE: Record<string, string> = {
+  POSSIVEL_CARONA: 'Possível carona no portão',
+  TENTATIVAS_REPETIDAS: 'Tentativas repetidas no portão',
+  AMBIGUIDADE_ENTRE_QUADROS: 'Placa possivelmente adulterada',
+};
+
 /**
  * O evento bruto guarda tudo, MENOS a placa legível: ela vira índice cego.
  * A placa cifrada fica só no histórico de acessos.
@@ -86,7 +97,7 @@ export async function projetarAcessos(tx: Tx, condominioId: string, servidorLoca
         });
       }
     }
-    if (d.motivos.some((m) => m.codigo === 'COR_DIVERGENTE' || m.codigo === 'CATEGORIA_DIVERGENTE')) {
+    if (d.motivos.some((m) => CLONE.includes(m.codigo))) {
       await notificar(tx, {
         condominioId,
         papeis: ['SINDICO', 'ADMIN_CONDOMINIO', 'PORTEIRO'],
@@ -95,6 +106,20 @@ export async function projetarAcessos(tx: Tx, condominioId: string, servidorLoca
         titulo: 'Possível placa clonada',
         corpo: `A placa ${d.placa ?? ''} foi lida num veículo diferente do cadastrado (${d.motivos.map((m) => m.mensagem).join(' ')})`,
         dados: { eventoId: e.id },
+      });
+    }
+    // Fase 4: o que o reconhecimento viu comparando uma passagem com as
+    // outras. Não barra ninguém sozinho; serve para alguém olhar.
+    const suspeita = d.motivos.find((m) => FRAUDE[m.codigo] != null);
+    if (suspeita != null) {
+      await notificar(tx, {
+        condominioId,
+        papeis: ['SINDICO', 'ADMIN_CONDOMINIO', 'PORTEIRO'],
+        prioridade: 'ALTA',
+        tipo: 'SUSPEITA_NO_PORTAO',
+        titulo: FRAUDE[suspeita.codigo] as string,
+        corpo: `${suspeita.mensagem} (placa ${d.placa ?? 'não lida'}, ${SENTIDO[d.sentido]} às ${quando})`,
+        dados: { eventoId: e.id, codigo: suspeita.codigo },
       });
     }
   }

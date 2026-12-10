@@ -1,0 +1,11 @@
+{
+  "nome": "placa encoberta",
+  "descricao": "Um caractere a menos em todos os quadros. Nada é adivinhado: não há placa, e o veículo vai para a portaria com o motivo à vista.",
+  "camera": "cam-entrada",
+  "sentido": "ENTRADA",
+  "quadros": [
+    { "apos": 0, "placa": "ABC1D2", "confianca": 0.8, "larguraDaPlacaPx": 160, "nitidez": 0.7 },
+    { "apos": 200, "placa": "ABC1D2", "confianca": 0.82, "larguraDaPlacaPx": 165, "nitidez": 0.7 },
+    { "apos": 400, "placa": null, "confianca": null, "larguraDaPlacaPx": null, "nitidez": 0.7 }
+  ]
+}

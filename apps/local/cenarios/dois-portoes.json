@@ -1,0 +1,10 @@
+{
+  "nome": "a mesma placa em dois portões",
+  "descricao": "A placa aparece na entrada social e, 20 s depois, na de serviço. Um carro não está em dois lugares: ou é clone, ou é leitura errada. Nos dois casos, uma pessoa decide.",
+  "camera": "cam-entrada",
+  "sentido": "ENTRADA",
+  "quadros": [
+    { "apos": 0, "placa": "ABC1D23", "confianca": 0.95 },
+    { "apos": 20000, "placa": "ABC1D23", "confianca": 0.95, "camera": "cam-servico" }
+  ]
+}

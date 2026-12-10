@@ -27,6 +27,12 @@ const linhas = [
   `NUVEM_CHAVE_PUBLICA=${publicKey.export({ type: 'spki', format: 'der' }).toString('base64')}`,
   '# Quantos proxies confiáveis há na frente da API (0 = acesso direto).',
   'TRUST_PROXY=0',
+  '# --- Servidor local: reconhecimento (Fase 4) ---',
+  '# Segredo que as câmeras enviam ao receptor (Authorization: Bearer).',
+  `CAMERAS_TOKEN=${randomBytes(32).toString('base64url')}`,
+  'PORTA_DAS_CAMERAS=8080',
+  '# Serviço da segunda leitura. Sem ele, toda passagem vira dúvida.',
+  '# RECONHECIMENTO_URL=http://127.0.0.1:8099',
   '',
 ];
 writeFileSync(arquivo, linhas.join('\n'), { mode: 0o600 });

@@ -1,0 +1,10 @@
+{
+  "nome": "viatura chegando",
+  "descricao": "A câmera identifica características de veículo de emergência. Sem emergência acionada por uma pessoa, vai para a portaria; com a janela aberta, abre.",
+  "camera": "cam-entrada",
+  "sentido": "ENTRADA",
+  "quadros": [
+    { "apos": 0, "placa": "SAM1U00", "confianca": 0.9, "categoria": "utilitario", "viatura": true },
+    { "apos": 300, "placa": "SAM1U00", "confianca": 0.92, "categoria": "utilitario", "viatura": true }
+  ]
+}

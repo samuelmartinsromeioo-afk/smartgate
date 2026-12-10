@@ -1,4 +1,5 @@
 import type { Cadastros } from '@sg/protocolo';
+import { RECONHECIMENTO_PADRAO } from '@sg/reconhecimento';
 import { describe, expect, it } from 'vitest';
 
 import { type EstadoLocal, type LeituraDoPortao, decidirComPacote } from './decisor.js';
@@ -18,6 +19,7 @@ const cadastros = (o: Partial<Cadastros> = {}): Cadastros => ({
     limitesDeConfianca: { alta: 0.9, media: 0.7 },
     exigirDuasLeituras: true,
     saidaLivre: true,
+    reconhecimento: RECONHECIMENTO_PADRAO,
   },
   portoes: [],
   veiculos: [

@@ -1,0 +1,11 @@
+{
+  "nome": "leituras que diferem só por caractere ambíguo",
+  "descricao": "Os quadros leem ABC1D23 e ABC1D28. Em vez de 'corrigir' para a maioria, o sistema trata a diferença como indício de placa adulterada e manda para a portaria.",
+  "camera": "cam-entrada",
+  "sentido": "ENTRADA",
+  "quadros": [
+    { "apos": 0, "placa": "ABC1D23", "confianca": 0.88 },
+    { "apos": 200, "placa": "ABC1D28", "confianca": 0.86 },
+    { "apos": 400, "placa": "ABC1D23", "confianca": 0.9 }
+  ]
+}

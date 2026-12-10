@@ -1,0 +1,12 @@
+{
+  "nome": "carona: segundo veículo colado no primeiro",
+  "descricao": "Dois veículos diferentes no mesmo portão em menos de 4 s. O primeiro é decidido normalmente; o segundo carrega o alerta de possível carona e não abre sozinho.",
+  "camera": "cam-entrada",
+  "sentido": "ENTRADA",
+  "quadros": [
+    { "apos": 0, "placa": "ABC1D23", "confianca": 0.95 },
+    { "apos": 200, "placa": "ABC1D23", "confianca": 0.96 },
+    { "apos": 1800, "placa": "XYZ9K88", "confianca": 0.93 },
+    { "apos": 2000, "placa": "XYZ9K88", "confianca": 0.94 }
+  ]
+}

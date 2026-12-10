@@ -1,0 +1,11 @@
+{
+  "nome": "dia claro, morador chegando",
+  "descricao": "Caso fácil: três quadros, placa grande e nítida, confiança alta. É a linha de base para comparar os outros cenários.",
+  "camera": "cam-entrada",
+  "sentido": "ENTRADA",
+  "quadros": [
+    { "apos": 0, "placa": "ABC1D23", "confianca": 0.94, "cor": "prata", "categoria": "carro", "larguraDaPlacaPx": 170, "nitidez": 0.8, "luminancia": 0.75 },
+    { "apos": 250, "placa": "ABC1D23", "confianca": 0.96, "cor": "prata", "categoria": "carro", "larguraDaPlacaPx": 190, "nitidez": 0.85, "luminancia": 0.75 },
+    { "apos": 500, "placa": "ABC1D23", "confianca": 0.97, "cor": "prata metálico", "categoria": "carro", "larguraDaPlacaPx": 210, "nitidez": 0.88, "luminancia": 0.75 }
+  ]
+}

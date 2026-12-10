@@ -1,0 +1,10 @@
+{
+  "nome": "noite com chuva e infravermelho",
+  "descricao": "Infravermelho ligado: a cor é registrada mas não decide. Chuva derruba a nitidez e a confiança cai para a faixa intermediária, então o caso vai para a portaria em vez de abrir sozinho.",
+  "camera": "cam-entrada",
+  "sentido": "ENTRADA",
+  "quadros": [
+    { "apos": 0, "placa": "ABC1D23", "confianca": 0.71, "cor": "cinza", "categoria": "carro", "larguraDaPlacaPx": 120, "nitidez": 0.3, "luminancia": 0.05, "infravermelho": true },
+    { "apos": 300, "placa": "ABC1D23", "confianca": 0.68, "cor": "cinza", "categoria": "carro", "larguraDaPlacaPx": 125, "nitidez": 0.28, "luminancia": 0.05, "infravermelho": true }
+  ]
+}

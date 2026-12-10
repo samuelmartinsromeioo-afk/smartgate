@@ -8,6 +8,8 @@ export default defineConfig({
       // Os testes usam o código-fonte dos pacotes, nunca um dist desatualizado.
       '@sg/protocolo': fileURLToPath(new URL('./packages/protocolo/src/index.ts', import.meta.url)),
       '@sg/regras': fileURLToPath(new URL('./packages/regras/src/index.ts', import.meta.url)),
+      '@sg/reconhecimento': fileURLToPath(new URL('./packages/reconhecimento/src/index.ts', import.meta.url)),
+      '@sg/drivers': fileURLToPath(new URL('./packages/drivers/src/index.ts', import.meta.url)),
     },
   },
   test: {
