@@ -1,0 +1,20 @@
+{
+  "name": "SmartGate — meu condomínio",
+  "short_name": "SmartGate",
+  "description": "Veículos, visitantes e histórico do meu condomínio.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f141a",
+  "theme_color": "#19212a",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "./icone.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

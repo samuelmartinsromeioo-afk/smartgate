@@ -286,6 +286,34 @@ export const dadosDeOperacaoManualSchema = z.object({
 });
 export type DadosDeOperacaoManual = z.infer<typeof dadosDeOperacaoManualSchema>;
 
+/**
+ * Conteúdo (`dados`) de um evento `diagnostico` com o INVENTÁRIO do servidor
+ * local (Fase 6). Ele relata o que tem instalado ao subir; é a única forma de
+ * a nuvem saber, porque câmera e controladora são configuração local.
+ */
+export const dadosDoInventarioSchema = z.object({
+  problema: z.literal('INVENTARIO'),
+  versaoDoSoftware: z.string().max(40),
+  cameras: z
+    .array(z.object({ nome: z.string().max(40), driver: z.string().max(40), sentido: z.enum(['ENTRADA', 'SAIDA']), portaoId: uuid.nullish() }))
+    .max(20),
+  controladoras: z
+    .array(
+      z.object({
+        nome: z.string().max(40),
+        driver: z.string().max(40),
+        verificado: z.boolean(),
+        portaoId: uuid.nullish(),
+        /** `false` quando o driver foi recusado e o portão não subiu. */
+        ativo: z.boolean(),
+      }),
+    )
+    .max(10),
+  /** Serviço de segunda leitura configurado? */
+  segundaLeitura: z.boolean(),
+});
+export type DadosDoInventario = z.infer<typeof dadosDoInventarioSchema>;
+
 export const EQUIPAMENTOS = ['CONTROLADORA', 'CAMERA', 'MOTOR_DE_LEITURA', 'SERVIDOR'] as const;
 
 /**

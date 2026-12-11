@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
 
@@ -18,6 +18,12 @@ const condominioSchema = z.object({
   fuso: z.string().max(60).default('America/Sao_Paulo'),
 });
 const servidorSchema = z.object({ nome: z.string().trim().min(2).max(80) });
+const situacaoSchema = z.object({
+  /** SUSPENSO para de sincronizar; o portão do condomínio NÃO para. */
+  situacao: z.enum(['ATIVO', 'SUSPENSO', 'DESATIVADO']),
+  motivo: z.string().trim().min(3).max(300),
+});
+const paginaSchema = z.object({ limite: z.coerce.number().int().min(1).max(500).default(100) });
 const usuarioSchema = z.object({
   email: z.email().max(200),
   nome: z.string().trim().min(2).max(120),
@@ -39,6 +45,94 @@ export class PlataformaController {
     private readonly hub: SyncHub,
     private readonly retencao: RetencaoService,
   ) {}
+
+  /**
+   * Visão geral de todos os condomínios (§12.1: "estado em tempo real de
+   * todos os condomínios"). Uma linha por condomínio, para o superadmin ver
+   * de relance se está tudo de pé.
+   */
+  @Get('visao-geral')
+  async visaoGeral() {
+    return this.banco.comPlataforma('visão geral da plataforma', async (tx) => {
+      const condominios = await tx.condominio.findMany({
+        orderBy: { nome: 'asc' },
+        select: {
+          id: true,
+          nome: true,
+          situacao: true,
+          versaoDosCadastros: true,
+          servidoresLocais: {
+            where: { revogadoEm: null },
+            select: { id: true, nome: true, ultimoContatoEm: true, versaoAplicada: true, versaoDoSoftware: true, inventario: true, inventarioEm: true },
+          },
+        },
+      });
+      const agora = Date.now();
+      return condominios.map((c) => {
+        const servidores = c.servidoresLocais.map((s) => {
+          const minutos = s.ultimoContatoEm == null ? null : Math.round((agora - s.ultimoContatoEm.getTime()) / 60_000);
+          return {
+            ...s,
+            minutosSemContato: minutos,
+            // Dois minutos é folga para a reconexão com espera crescente.
+            online: minutos != null && minutos <= 2,
+            atualizado: s.versaoAplicada >= c.versaoDosCadastros,
+          };
+        });
+        return {
+          id: c.id,
+          nome: c.nome,
+          situacao: c.situacao,
+          versaoDosCadastros: c.versaoDosCadastros,
+          servidores,
+          // O que o superadmin precisa ver de relance.
+          saudavel: servidores.length > 0 && servidores.every((s) => s.online && s.atualizado) && c.situacao === 'ATIVO',
+          semServidor: servidores.length === 0,
+        };
+      });
+    });
+  }
+
+  /**
+   * Suspende ou reativa um condomínio (§12.1).
+   *
+   * Decisão deliberada: SUSPENSO para a SINCRONIZAÇÃO, e não o portão. Um
+   * condomínio inadimplente não pode ficar com os moradores presos na rua —
+   * o servidor local continua decidindo com o último pacote, que vai
+   * envelhecendo. É o mesmo caminho de uma internet caída, que o sistema já
+   * trata.
+   */
+  @Patch('condominios/:id')
+  alterarCondominio(@Param('id', ParseUUIDPipe) id: string, @Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado, @Req() req: Request) {
+    const d = validar(situacaoSchema, corpo);
+    return this.banco.comPlataforma('alterar situação de condomínio', async (tx) => {
+      const antes = await tx.condominio.findUnique({ where: { id }, select: { situacao: true, nome: true } });
+      if (antes == null) throw new NotFoundException({ codigo: 'CONDOMINIO_NAO_ENCONTRADO', mensagem: 'Condomínio não encontrado.' });
+      const depois = await tx.condominio.update({ where: { id }, data: { situacao: d.situacao } });
+      await auditar(tx, {
+        acao: 'CONDOMINIO_SITUACAO_ALTERADA',
+        condominioId: id,
+        autorId: u.id,
+        entidade: 'condominio',
+        entidadeId: id,
+        antes: { situacao: antes.situacao },
+        depois: { situacao: d.situacao, motivo: d.motivo },
+        ip: req.ip ?? null,
+      });
+      // Suspenso não recebe mais pacote; a conexão aberta cai agora.
+      if (d.situacao !== 'ATIVO') this.hub.derrubarDoCondominio(id);
+      return { id: depois.id, nome: depois.nome, situacao: depois.situacao };
+    });
+  }
+
+  /** Auditoria da plataforma inteira (§12.1), incluindo acesso de suporte. */
+  @Get('auditoria')
+  auditoria(@Query() q: unknown) {
+    const f = validar(paginaSchema, q);
+    return this.banco.comPlataforma('auditoria da plataforma', (tx) =>
+      tx.registroDeAuditoria.findMany({ orderBy: { criadoEm: 'desc' }, take: f.limite }),
+    );
+  }
 
   /** Roda a retenção agora (ela também roda sozinha a cada hora). */
   @Post('manutencao/retencao')

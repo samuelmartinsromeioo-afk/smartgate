@@ -6,6 +6,7 @@ import {
   type ConteudoDoPacote,
   type Evento,
   type RespostaDeInscricao,
+  dadosDoInventarioSchema,
   VALIDADE_DO_DESAFIO_MS,
   assinar,
   chavePublicaValida,
@@ -63,9 +64,15 @@ export class SyncService {
     const em = Date.parse(r.em);
     if (!Number.isFinite(em) || Math.abs(Date.now() - em) > VALIDADE_DO_DESAFIO_MS) return null;
     const s = await this.banco.comPlataforma('autenticar servidor local', (tx) =>
-      tx.servidorLocal.findUnique({ where: { id: r.servidorLocalId }, select: { id: true, condominioId: true, chavePublica: true, revogadoEm: true } }),
+      tx.servidorLocal.findUnique({
+        where: { id: r.servidorLocalId },
+        select: { id: true, condominioId: true, chavePublica: true, revogadoEm: true, condominio: { select: { situacao: true } } },
+      }),
     );
     if (s == null || s.chavePublica == null || s.revogadoEm != null) return null;
+    // Condomínio suspenso para de SINCRONIZAR, não de funcionar: o servidor
+    // local segue decidindo com o último pacote até ele envelhecer.
+    if (s.condominio.situacao !== 'ATIVO') return null;
     const conteudo: ConteudoDoDesafio = { servidorLocalId: r.servidorLocalId, nonce: r.nonce, em: r.em };
     if (!verificar(s.chavePublica, 'sg/desafio/v1', conteudo, r.assinatura)) return null;
     return { id: s.id, condominioId: s.condominioId };
@@ -130,6 +137,21 @@ export class SyncService {
       });
       await projetarAcessos(tx, s.condominioId, s.id, eventos, this.cifra);
       await projetarEquipamentos(tx, s.condominioId, eventos.filter((e) => !ja.has(e.id)), this.cifra);
+
+      // Inventário: o servidor local relata o que tem instalado ao subir, e é
+      // a única forma de a nuvem saber (câmera e controladora são configuração
+      // local). Guardamos o último, não o histórico.
+      const inventario = eventos
+        .filter((e) => e.tipo === 'diagnostico')
+        .map((e) => ({ e, v: dadosDoInventarioSchema.safeParse(e.dados) }))
+        .filter((x) => x.v.success)
+        .sort((a, b) => Date.parse(b.e.ocorridoEm) - Date.parse(a.e.ocorridoEm))[0];
+      if (inventario?.v.success === true) {
+        await tx.servidorLocal.update({
+          where: { id: s.id },
+          data: { inventario: inventario.v.data, inventarioEm: new Date(inventario.e.ocorridoEm) },
+        });
+      }
     });
     return eventos.map((e) => e.id);
   }

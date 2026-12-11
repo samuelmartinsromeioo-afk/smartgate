@@ -29,6 +29,20 @@ export class SyncHub {
     c.socket.close(4001, motivo);
   }
 
+  /**
+   * Condomínio suspenso ou desativado: as conexões dele caem agora.
+   *
+   * O portão do condomínio NÃO para por isso — o servidor local continua
+   * decidindo com o último pacote, que vai envelhecendo até o prazo de
+   * `diasMaximosSemSincronizar`. Deixar morador preso na rua por causa de
+   * contrato não é uma decisão que o software pode tomar sozinho.
+   */
+  derrubarDoCondominio(condominioId: string): number {
+    const ids = [...this.conexoes.entries()].filter(([, c]) => c.condominioId === condominioId).map(([id]) => id);
+    for (const id of ids) this.desconectar(id, 'condominio-suspenso');
+    return ids.length;
+  }
+
   /** Cadastros do condomínio mudaram: os servidores conectados recebem o pacote novo. */
   avisarMudanca(condominioId: string): void {
     for (const c of this.conexoes.values()) if (c.condominioId === condominioId) c.aoMudar();

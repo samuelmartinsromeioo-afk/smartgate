@@ -164,6 +164,10 @@ model ServidorLocal {
   ultimoContatoEm  DateTime? @map("ultimo_contato_em") @db.Timestamptz(3)
   versaoAplicada   Int       @default(0) @map("versao_aplicada")
   versaoDoSoftware String?   @map("versao_do_software")
+  /// Câmeras, controladoras e portões que ESTE servidor tem, como ele mesmo
+  /// relatou ao subir (§12.1). Só o servidor local sabe: a fiação mora lá.
+  inventario       Json?     @map("inventario")
+  inventarioEm     DateTime? @map("inventario_em") @db.Timestamptz(3)
   criadoEm         DateTime  @default(now()) @map("criado_em") @db.Timestamptz(3)
 
   condominio Condominio         @relation(fields: [condominioId], references: [id], onDelete: Restrict)

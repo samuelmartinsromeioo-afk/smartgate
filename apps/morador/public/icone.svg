@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-label="SmartGate">
+  <rect width="192" height="192" rx="36" fill="#19212a"/>
+  <!-- Portão: duas colunas e a lança. -->
+  <rect x="30" y="56" width="16" height="92" rx="4" fill="#63a4e8"/>
+  <rect x="146" y="56" width="16" height="92" rx="4" fill="#63a4e8"/>
+  <rect x="38" y="78" width="116" height="14" rx="7" fill="#f0f4f8"/>
+  <rect x="38" y="104" width="116" height="14" rx="7" fill="#f0f4f8" opacity="0.55"/>
+  <rect x="38" y="130" width="116" height="14" rx="7" fill="#f0f4f8" opacity="0.3"/>
+</svg>

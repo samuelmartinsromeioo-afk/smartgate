@@ -210,7 +210,6 @@ async function principal(): Promise<void> {
   }
 
   if (comando === 'agente') {
-    await registrarPartida(prisma, agente, VERSAO_DO_SOFTWARE);
     agente.iniciar();
     const cadastros = await pacoteVigente(prisma);
     // O pacote muda com o tempo; quem lê isto quer sempre o de agora.
@@ -300,6 +299,17 @@ async function principal(): Promise<void> {
       await receptor.iniciar();
       if (!url) console.log('[receptor] sem RECONHECIMENTO_URL: sem segunda leitura, toda passagem vira dúvida');
     }
+
+    // Agora dá para dizer à nuvem o que este servidor tem de verdade.
+    await registrarPartida(prisma, agente, VERSAO_DO_SOFTWARE, undefined, {
+      cameras: cameras.map((c) => ({ nome: c.nome, driver: c.driver, sentido: c.sentido, portaoId: c.portaoId })),
+      controladoras: [
+        ...montados.map((p) => ({ nome: p.nome, driver: p.driver.nome, verificado: p.driver.verificado, portaoId: p.portaoId, ativo: true })),
+        // Os recusados também vão: é o que explica um portão que não subiu.
+        ...recusados.map((r) => ({ nome: r.nome, driver: 'recusado', verificado: false, portaoId: null, ativo: false })),
+      ],
+      segundaLeitura: process.env.RECONHECIMENTO_URL != null,
+    });
 
     // Pacote novo da nuvem: limites do reconhecimento e do portão mudam juntos.
     const atualizar = setInterval(() => {

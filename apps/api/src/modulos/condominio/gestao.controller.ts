@@ -138,6 +138,66 @@ export class GestaoController {
     });
   }
 
+  // --- equipamentos ---------------------------------------------------------------
+
+  /**
+   * Estado de cada equipamento, como o servidor local relatou (§12.2: "estado
+   * dos equipamentos, alertas e sincronização" no painel inicial).
+   *
+   * Não há tabela de estado: o estado é o ÚLTIMO evento de cada peça, e os
+   * eventos já estão guardados. Guardar um estado paralelo criaria duas
+   * verdades, e a que estivesse errada seria a que o painel mostra.
+   */
+  @Get('equipamentos')
+  equipamentos(@Param('condominioId', Id) cid: string, @UsuarioAtual() u: UsuarioAutenticado) {
+    return this.cond.ler(cid, u, async (tx, p) => {
+      exigirGestaoOuPortaria(p);
+      const [eventos, portoes, servidores] = await Promise.all([
+        tx.eventoRecebido.findMany({
+          where: { condominioId: cid, tipo: { in: ['estado_do_equipamento', 'estado_do_portao'] } },
+          orderBy: { ocorridoEm: 'desc' },
+          take: 500,
+        }),
+        tx.portao.findMany({ where: { condominioId: cid }, orderBy: { criadoEm: 'asc' } }),
+        tx.servidorLocal.findMany({
+          where: { condominioId: cid, revogadoEm: null },
+          select: { id: true, nome: true, ultimoContatoEm: true, versaoAplicada: true, versaoDoSoftware: true, inventario: true, inventarioEm: true },
+        }),
+      ]);
+
+      // Um evento por peça: o mais recente ganha (a lista já vem em ordem).
+      const equipamentos = new Map<string, Record<string, unknown>>();
+      const estadoDosPortoes = new Map<string, Record<string, unknown>>();
+      for (const e of eventos) {
+        const d = e.dados as Record<string, unknown>;
+        if (e.tipo === 'estado_do_equipamento') {
+          const chave = `${String(d.equipamento)}:${String(d.nome)}`;
+          if (!equipamentos.has(chave)) {
+            equipamentos.set(chave, { equipamento: d.equipamento, nome: d.nome, situacao: d.situacao, mensagem: d.mensagem, em: e.ocorridoEm });
+          }
+          continue;
+        }
+        const chave = String(d.portaoId ?? 'unico');
+        if (!estadoDosPortoes.has(chave)) {
+          estadoDosPortoes.set(chave, { estado: d.estado, codigo: d.codigo, mensagem: d.mensagem, gravidade: d.gravidade, em: e.ocorridoEm });
+        }
+      }
+
+      return {
+        portoes: portoes.map((g) => ({
+          id: g.id,
+          nome: g.nome,
+          sentido: g.sentido,
+          ativo: g.ativo,
+          abrePeloLaco: g.abrePeloLaco,
+          ultimo: estadoDosPortoes.get(g.id) ?? estadoDosPortoes.get('unico') ?? null,
+        })),
+        equipamentos: [...equipamentos.values()],
+        servidores,
+      };
+    });
+  }
+
   // --- configuração -------------------------------------------------------------------
 
   @Get('configuracao')

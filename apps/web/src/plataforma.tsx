@@ -1,0 +1,358 @@
+/**
+ * Painel do superadministrador (§12.1).
+ *
+ * O objetivo declarado no prompt é "perceber de relance se está tudo
+ * funcionando". Então a primeira tela é uma linha por condomínio com um selo
+ * de saúde, e o detalhe fica a um clique — não o contrário.
+ */
+import { useCallback, useEffect, useState } from 'react';
+
+import { type CondominioDaLista, type LinhaDaVisaoGeral, type Registro, api } from './api.js';
+import { Aviso, Botao, Campo, Cartao, Escolha, type Gravidade, Numero, Selo, Vazio, dataEHora, idade } from './comum.js';
+
+function useDados<T>(carregar: () => Promise<T>): { dados: T | null; erro: string | null; recarregar: () => void } {
+  const [dados, setDados] = useState<T | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const buscar = useCallback(() => {
+    carregar()
+      .then((d) => {
+        setDados(d);
+        setErro(null);
+      })
+      .catch((e: unknown) => setErro(e instanceof Error ? e.message : 'Falha ao carregar.'));
+  }, [carregar]);
+  useEffect(buscar, [buscar]);
+  return { dados, erro, recarregar: buscar };
+}
+
+// --- visão geral ------------------------------------------------------------
+
+export function VisaoGeral() {
+  const { dados, erro, recarregar } = useDados<LinhaDaVisaoGeral[]>(useCallback(() => api.visaoGeral(), []));
+  const [aberto, setAberto] = useState<string | null>(null);
+
+  // Estado ao vivo: relê sozinho, porque esta tela fica aberta num monitor.
+  useEffect(() => {
+    const t = setInterval(recarregar, 30_000);
+    return () => clearInterval(t);
+  }, [recarregar]);
+
+  const linhas = dados ?? [];
+  const comProblema = linhas.filter((c) => !c.saudavel);
+
+  return (
+    <>
+      <div className="numeros">
+        <Numero valor={linhas.length} rotulo="condomínios" />
+        <Numero valor={linhas.filter((c) => c.saudavel).length} rotulo="tudo em ordem" gravidade="OK" />
+        <Numero
+          valor={comProblema.length}
+          rotulo="precisam de atenção"
+          gravidade={comProblema.length > 0 ? 'GRAVE' : undefined}
+        />
+        <Numero valor={linhas.filter((c) => c.semServidor).length} rotulo="sem servidor instalado" />
+      </div>
+
+      <Aviso texto={erro} gravidade="GRAVE" />
+      <Cartao titulo="Condomínios">
+        {linhas.length === 0 ? <Vazio>Nenhum condomínio cadastrado ainda.</Vazio> : null}
+        <div className="rolar">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Condomínio</th>
+                <th scope="col">Situação</th>
+                <th scope="col">Servidor</th>
+                <th scope="col">Cadastros</th>
+                <th scope="col">Equipamentos</th>
+              </tr>
+            </thead>
+            <tbody>
+              {linhas.map((c) => {
+                const s = c.servidores[0];
+                const inv = s?.inventario ?? null;
+                return (
+                  <tr key={c.id}>
+                    <td>
+                      <button type="button" className="segredo" style={{ all: 'unset', cursor: 'pointer', fontWeight: 700 }} onClick={() => setAberto(aberto === c.id ? null : c.id)}>
+                        {c.nome}
+                      </button>
+                      {aberto === c.id ? (
+                        <div className="fraco">
+                          id {c.id}
+                          <br />
+                          {c.servidores.map((x) => (
+                            <span key={x.id}>
+                              {x.nome}: versão {x.versaoDoSoftware ?? '—'}, pacote {x.versaoAplicada}, contato {idade(x.ultimoContatoEm)}
+                              <br />
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td>
+                      {c.situacao === 'ATIVO' ? (
+                        <Selo gravidade="OK">ativo</Selo>
+                      ) : (
+                        <Selo gravidade="GRAVE">{c.situacao.toLowerCase()}</Selo>
+                      )}
+                    </td>
+                    <td>
+                      {c.semServidor ? (
+                        <Selo gravidade="ATENCAO">não instalado</Selo>
+                      ) : s?.online === true ? (
+                        <Selo gravidade="OK">no ar</Selo>
+                      ) : (
+                        <Selo gravidade="GRAVE">sem contato {idade(s?.ultimoContatoEm ?? null)}</Selo>
+                      )}
+                    </td>
+                    <td>
+                      {s == null ? '—' : s.atualizado ? <Selo gravidade="OK">em dia</Selo> : <Selo gravidade="ATENCAO">atrás da nuvem</Selo>}
+                    </td>
+                    <td className="fraco">
+                      {inv == null ? (
+                        'não relatado'
+                      ) : (
+                        <>
+                          {inv.cameras.length} câmera(s), {inv.controladoras.filter((x) => x.ativo).length} controladora(s)
+                          {inv.controladoras.some((x) => !x.verificado && x.ativo) ? (
+                            <>
+                              {' '}
+                              <Selo gravidade="ATENCAO">driver não verificado</Selo>
+                            </>
+                          ) : null}
+                          {inv.segundaLeitura ? '' : ' · sem segunda leitura'}
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Cartao>
+    </>
+  );
+}
+
+// --- condomínios ------------------------------------------------------------
+
+export function Condominios({ aoAbrir }: { aoAbrir: (id: string, nome: string) => void }) {
+  const { dados, erro, recarregar } = useDados<CondominioDaLista[]>(useCallback(() => api.condominios(), []));
+  const [nome, setNome] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [escolhido, setEscolhido] = useState<string>('');
+  const [email, setEmail] = useState('');
+  const [nomeDoUsuario, setNomeDoUsuario] = useState('');
+  const [papel, setPapel] = useState('SINDICO');
+  const [nomeDoServidor, setNomeDoServidor] = useState('Portaria');
+  const [segredo, setSegredo] = useState<{ titulo: string; valor: string } | null>(null);
+  const [aviso, setAviso] = useState<{ texto: string; gravidade: Gravidade } | null>(null);
+
+  const lista = dados ?? [];
+  const erroDe = (e: unknown) => setAviso({ texto: e instanceof Error ? e.message : 'Falha.', gravidade: 'GRAVE' });
+
+  return (
+    <>
+      <Cartao titulo="Novo condomínio">
+        <div className="linha">
+          <Campo rotulo="Nome" valor={nome} aoMudar={setNome} obrigatorio />
+          <Botao
+            className="confirmar"
+            desabilitado={nome.trim().length < 2}
+            aoClicar={async () => {
+              try {
+                await api.criarCondominio(nome.trim(), 'America/Sao_Paulo');
+                setNome('');
+                setAviso({ texto: 'Condomínio criado.', gravidade: 'OK' });
+                recarregar();
+              } catch (e: unknown) {
+                erroDe(e);
+              }
+            }}
+          >
+            Criar
+          </Botao>
+        </div>
+      </Cartao>
+
+      <Cartao titulo="Instalar e administrar">
+        <p className="fraco">
+          Escolha o condomínio e faça o que precisa: criar quem administra, gerar o token de instalação do servidor
+          local ou suspender o contrato. Suspender PARA A SINCRONIZAÇÃO, não o portão — ninguém fica preso na rua por
+          causa de contrato.
+        </p>
+        <Escolha
+          rotulo="Condomínio"
+          valor={escolhido}
+          aoMudar={setEscolhido}
+          opcoes={[{ valor: '', texto: 'escolha…' }, ...lista.map((c) => ({ valor: c.id, texto: c.nome }))]}
+        />
+        {escolhido !== '' ? (
+          <>
+            <div className="linha">
+              <Campo rotulo="Nome da pessoa" valor={nomeDoUsuario} aoMudar={setNomeDoUsuario} />
+              <Campo rotulo="E-mail" valor={email} aoMudar={setEmail} tipo="email" />
+              <Escolha
+                rotulo="Papel"
+                valor={papel}
+                aoMudar={setPapel}
+                opcoes={[
+                  { valor: 'ADMIN_CONDOMINIO', texto: 'Administração' },
+                  { valor: 'SINDICO', texto: 'Síndico' },
+                  { valor: 'PORTEIRO', texto: 'Porteiro' },
+                  { valor: 'MORADOR', texto: 'Morador' },
+                ]}
+              />
+              <Botao
+                className="confirmar"
+                desabilitado={email.trim() === '' || nomeDoUsuario.trim() === ''}
+                aoClicar={async () => {
+                  try {
+                    const r = await api.criarUsuario(escolhido, email.trim(), nomeDoUsuario.trim(), papel);
+                    if (r.senhaInicial != null) setSegredo({ titulo: `Senha inicial de ${nomeDoUsuario.trim()}`, valor: r.senhaInicial });
+                    setAviso({ texto: r.senhaInicial != null ? 'Pessoa criada.' : 'Papel concedido a uma conta que já existia.', gravidade: 'OK' });
+                    setEmail('');
+                    setNomeDoUsuario('');
+                  } catch (e: unknown) {
+                    erroDe(e);
+                  }
+                }}
+              >
+                Dar acesso
+              </Botao>
+            </div>
+
+            <div className="linha">
+              <Campo rotulo="Nome do servidor local" valor={nomeDoServidor} aoMudar={setNomeDoServidor} />
+              <Botao
+                aoClicar={async () => {
+                  try {
+                    const r = await api.criarServidor(escolhido, nomeDoServidor.trim());
+                    setSegredo({
+                      titulo: 'Token de instalação (uso único, vale 24 h). Rode no servidor do condomínio:',
+                      valor: `node dist/main.js inscrever --api <URL-DA-API> --token ${r.token}`,
+                    });
+                    setAviso({ texto: 'Servidor cadastrado. O token aparece uma vez.', gravidade: 'OK' });
+                  } catch (e: unknown) {
+                    erroDe(e);
+                  }
+                }}
+              >
+                Gerar token de instalação
+              </Botao>
+            </div>
+
+            <div className="linha">
+              <Campo rotulo="Motivo (para suspender ou reativar)" valor={motivo} aoMudar={setMotivo} />
+              <Botao
+                className="negar"
+                desabilitado={motivo.trim().length < 3}
+                aoClicar={async () => {
+                  try {
+                    await api.alterarSituacao(escolhido, 'SUSPENSO', motivo.trim());
+                    setAviso({ texto: 'Condomínio suspenso: a sincronização para, o portão continua.', gravidade: 'ATENCAO' });
+                    recarregar();
+                  } catch (e: unknown) {
+                    erroDe(e);
+                  }
+                }}
+              >
+                Suspender
+              </Botao>
+              <Botao
+                desabilitado={motivo.trim().length < 3}
+                aoClicar={async () => {
+                  try {
+                    await api.alterarSituacao(escolhido, 'ATIVO', motivo.trim());
+                    setAviso({ texto: 'Condomínio reativado.', gravidade: 'OK' });
+                    recarregar();
+                  } catch (e: unknown) {
+                    erroDe(e);
+                  }
+                }}
+              >
+                Reativar
+              </Botao>
+              <Botao aoClicar={() => aoAbrir(escolhido, lista.find((c) => c.id === escolhido)?.nome ?? '')}>
+                Abrir o painel deste condomínio
+              </Botao>
+            </div>
+          </>
+        ) : null}
+
+        {segredo != null ? (
+          <>
+            <p className="fraco">{segredo.titulo}</p>
+            <code className="segredo">{segredo.valor}</code>
+          </>
+        ) : null}
+        <Aviso texto={aviso?.texto ?? null} gravidade={aviso?.gravidade} />
+      </Cartao>
+
+      <Aviso texto={erro} gravidade="GRAVE" />
+      <Cartao titulo={`Todos os condomínios (${lista.length})`}>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Nome</th>
+              <th scope="col">Situação</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lista.map((c) => (
+              <tr key={c.id}>
+                <td>{c.nome}</td>
+                <td>{c.situacao === 'ATIVO' ? <Selo gravidade="OK">ativo</Selo> : <Selo gravidade="GRAVE">{c.situacao.toLowerCase()}</Selo>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Cartao>
+    </>
+  );
+}
+
+// --- auditoria da plataforma ------------------------------------------------
+
+export function AuditoriaDaPlataforma() {
+  const { dados, erro } = useDados<Registro[]>(useCallback(() => api.auditoriaDaPlataforma(), []));
+  return (
+    <>
+      <Aviso texto={erro} gravidade="GRAVE" />
+      <Cartao titulo="Auditoria da plataforma">
+        <p className="fraco">
+          Tudo o que a plataforma fez, inclusive todo acesso de suporte aos dados de um condomínio. Não é possível
+          alterar nem apagar estes registros.
+        </p>
+        <div className="rolar">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Quando</th>
+                <th scope="col">Ação</th>
+                <th scope="col">Condomínio</th>
+                <th scope="col">Entidade</th>
+                <th scope="col">De onde</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(dados ?? []).map((r) => (
+                <tr key={r.id}>
+                  <td>{dataEHora(r.criadoEm)}</td>
+                  <td>{r.acao.toLowerCase().replace(/_/g, ' ')}</td>
+                  <td className="fraco">{r.condominioId?.slice(0, 8) ?? '—'}</td>
+                  <td className="fraco">
+                    {r.entidade ?? '—'} {r.entidadeId?.slice(0, 8) ?? ''}
+                  </td>
+                  <td className="fraco">{r.ip ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Cartao>
+    </>
+  );
+}

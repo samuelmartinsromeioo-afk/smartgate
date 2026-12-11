@@ -1,5 +1,6 @@
 // @ts-check
 import eslint from '@eslint/js';
+import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
@@ -14,7 +15,17 @@ export default tseslint.config(
       globals: { process: 'readonly', console: 'readonly', Buffer: 'readonly', fetch: 'readonly', URL: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly' },
     },
   },
-  { files: ['**/*.ts'], rules: { 'no-undef': 'off' } },
+  { files: ['**/*.ts', '**/*.tsx'], rules: { 'no-undef': 'off' } },
+  // Telas: as regras de hook pegam bug de verdade (dependência esquecida que
+  // congela o estado, hook dentro de condição). Erro, não aviso.
+  {
+    files: ['**/*.tsx'],
+    plugins: { 'react-hooks': reactHooks },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'error',
+    },
+  },
   {
     rules: {
       'no-eval': 'error',

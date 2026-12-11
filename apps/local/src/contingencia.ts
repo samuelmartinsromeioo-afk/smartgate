@@ -206,11 +206,18 @@ export class Contingencia {
  * reenvia comando de portão nenhum: um pulso depois de reiniciar abriria o
  * portão sem ninguém lá.
  */
+export interface InventarioDoServidor {
+  readonly cameras: readonly { nome: string; driver: string; sentido: 'ENTRADA' | 'SAIDA'; portaoId: string | null }[];
+  readonly controladoras: readonly { nome: string; driver: string; verificado: boolean; portaoId: string | null; ativo: boolean }[];
+  readonly segundaLeitura: boolean;
+}
+
 export async function registrarPartida(
   prisma: PrismaClient,
-  agente: Agente,
+  agente: Pick<Agente, 'registrarEvento' | 'versaoAtual'>,
   versao: string,
   log: (msg: string) => void = (m) => console.log(`[partida] ${m}`),
+  inventario?: InventarioDoServidor,
 ): Promise<{ pendentes: number; pacote: number }> {
   const [pendentes, pacote, identidade] = await Promise.all([
     prisma.outbox.count(),
@@ -228,5 +235,17 @@ export async function registrarPartida(
     situacao: 'NORMAL',
     mensagem: `Servidor local subiu na versão ${versao} com ${pendentes} evento(s) ainda na fila e pacote ${pacote}.`,
   });
+
+  // Inventário: §12.1 pede ver câmeras, controladoras e portões por
+  // condomínio, com as versões. Só este servidor sabe o que está ligado nele.
+  if (inventario != null) {
+    await agente.registrarEvento('diagnostico', {
+      problema: 'INVENTARIO',
+      versaoDoSoftware: versao,
+      cameras: inventario.cameras,
+      controladoras: inventario.controladoras,
+      segundaLeitura: inventario.segundaLeitura,
+    });
+  }
   return { pendentes, pacote };
 }
