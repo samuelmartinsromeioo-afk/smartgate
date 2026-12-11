@@ -94,7 +94,14 @@ export class VeiculosController {
         include: { moradores: { select: { moradorId: true } } },
         orderBy: { criadoEm: 'asc' },
       });
-      return lista.map((v) => mostrarVeiculo(v, this.cond.cifra));
+      // `avisarMe`: o aplicativo precisa saber se ESTA pessoa pediu aviso
+      // deste veículo, para mostrar a chave ligada ou desligada.
+      const meus = await tx.avisoDeVeiculo.findMany({
+        where: { usuarioId: u.id, veiculoId: { in: lista.map((x) => x.id) } },
+        select: { veiculoId: true },
+      });
+      const pedidos = new Set(meus.map((x) => x.veiculoId));
+      return lista.map((v) => ({ ...mostrarVeiculo(v, this.cond.cifra), avisarMe: pedidos.has(v.id) }));
     });
   }
 

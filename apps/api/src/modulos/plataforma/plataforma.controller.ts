@@ -9,6 +9,7 @@ import { BancoService, type Tx } from '../../nucleo/banco/banco.service.js';
 import { PapeisDaPlataforma, UsuarioAtual, type UsuarioAutenticado } from '../../nucleo/http/guardas.js';
 import { validar } from '../../nucleo/http/validar.js';
 import { hashPassword } from '../auth/password.js';
+import { AvisosService } from '../condominio/avisos.service.js';
 import { RetencaoService } from '../condominio/retencao.service.js';
 import { SyncHub } from '../sync/sync.hub.js';
 
@@ -44,6 +45,7 @@ export class PlataformaController {
     private readonly banco: BancoService,
     private readonly hub: SyncHub,
     private readonly retencao: RetencaoService,
+    private readonly avisos: AvisosService,
   ) {}
 
   /**
@@ -139,6 +141,13 @@ export class PlataformaController {
   @HttpCode(200)
   aplicarRetencao() {
     return this.retencao.executar();
+  }
+
+  /** Roda a varredura de avisos por tempo agora (ela roda a cada 10 min). */
+  @Post('manutencao/avisos')
+  @HttpCode(200)
+  async rodarAvisos() {
+    return { enviados: await this.avisos.executar() };
   }
 
   @Post('condominios')

@@ -16,8 +16,31 @@ export interface NovaNotificacao {
 }
 
 /**
+ * Tipos de aviso que o §17 lista como configuráveis pela pessoa. O que não
+ * está aqui não se desliga.
+ */
+export const AVISOS_OPCIONAIS = [
+  'VEICULO_PASSOU',
+  'VISITANTE_PASSOU',
+  'VISITANTE_POR_VENCER',
+  'VEICULO_APROVADO',
+  'OPERACAO_MANUAL',
+] as const;
+export type AvisoOpcional = (typeof AVISOS_OPCIONAIS)[number];
+
+export function avisoEhOpcional(tipo: string): boolean {
+  return (AVISOS_OPCIONAIS as readonly string[]).includes(tipo);
+}
+
+/**
  * Grava avisos na caixa de cada destinatário, na mesma transação do fato que
- * os gerou. (Envio por push/e-mail chega na Fase 6, lendo daqui.)
+ * os gerou. O envio por push lê daqui (Fase 7).
+ *
+ * As preferências da pessoa (§17) são respeitadas aqui, num lugar só — e
+ * valem apenas para aviso de prioridade NORMAL. Emergência, indício de placa
+ * clonada e falha de equipamento são ALTA e não se desligam: quem precisa
+ * saber precisa saber, e deixar desligar isso seria oferecer um botão para
+ * silenciar a segurança do condomínio.
  */
 export async function notificar(tx: Tx, n: NovaNotificacao): Promise<number> {
   const porPapel = n.papeis?.length
@@ -26,8 +49,25 @@ export async function notificar(tx: Tx, n: NovaNotificacao): Promise<number> {
         select: { usuarioId: true },
       })
     : [];
-  const destinos = [...new Set([...(n.usuarios ?? []), ...porPapel.map((p) => p.usuarioId)])];
+  let destinos = [...new Set([...(n.usuarios ?? []), ...porPapel.map((p) => p.usuarioId)])];
   if (destinos.length === 0) return 0;
+
+  if ((n.prioridade ?? 'NORMAL') === 'NORMAL' && avisoEhOpcional(n.tipo)) {
+    const pessoas = await tx.usuario.findMany({
+      where: { id: { in: destinos } },
+      select: { id: true, preferenciasDeAviso: true },
+    });
+    const quer = new Map(
+      pessoas.map((p) => {
+        const prefs = p.preferenciasDeAviso;
+        const desligado =
+          typeof prefs === 'object' && prefs !== null && !Array.isArray(prefs) && (prefs as Record<string, unknown>)[n.tipo] === false;
+        return [p.id, !desligado];
+      }),
+    );
+    destinos = destinos.filter((id) => quer.get(id) !== false);
+    if (destinos.length === 0) return 0;
+  }
   await tx.notificacao.createMany({
     data: destinos.map((usuarioId) => ({
       condominioId: n.condominioId,

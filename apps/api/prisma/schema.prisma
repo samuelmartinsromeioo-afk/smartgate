@@ -79,6 +79,10 @@ model Usuario {
   mfaUltimoContador    Int?              @map("mfa_ultimo_contador")
   /// HMAC dos códigos de recuperação ainda não usados.
   codigosDeRecuperacao String[]          @default([]) @map("codigos_de_recuperacao")
+  /// Quais avisos esta pessoa quer receber (§17). Ausente = todos. Só vale
+  /// para aviso de prioridade NORMAL: emergência e indício de clone não se
+  /// desligam — quem precisa saber precisa saber.
+  preferenciasDeAviso  Json?             @map("preferencias_de_aviso")
   criadoEm             DateTime          @default(now()) @map("criado_em") @db.Timestamptz(3)
   atualizadoEm         DateTime          @updatedAt @map("atualizado_em") @db.Timestamptz(3)
 
@@ -86,8 +90,29 @@ model Usuario {
   senhasDaPortaria SenhaDaPortaria[]
   sessoes          Sessao[]
   moradias         Morador[]
+  dispositivos     Dispositivo[]
 
   @@map("users")
+}
+
+/// Aparelho de um usuário, para aviso por push.
+///
+/// O `token` é do serviço de push (FCM, APNs ou Web Push) e só vale lá; ele
+/// não identifica a pessoa fora disso. O envio em si é da Fase 7: aqui fica o
+/// registro, para o aparelho já ser conhecido quando o envio entrar.
+model Dispositivo {
+  id          String    @id @default(uuid()) @db.Uuid
+  usuarioId   String    @map("user_id") @db.Uuid
+  /// ANDROID | IOS | WEB
+  plataforma  String
+  token       String    @unique
+  criadoEm    DateTime  @default(now()) @map("criado_em") @db.Timestamptz(3)
+  ultimoUsoEm DateTime? @map("ultimo_uso_em") @db.Timestamptz(3)
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+  @@map("devices")
 }
 
 /// Senha de acesso à TELA DA PORTARIA, por usuário e por condomínio.
@@ -397,7 +422,9 @@ model LiberacaoDeVisitante {
   anonimizadaEm  DateTime?          @map("anonimizada_em") @db.Timestamptz(3)
   criadoEm       DateTime           @default(now()) @map("criado_em") @db.Timestamptz(3)
 
-  unidade Unidade @relation(fields: [unidadeId], references: [id], onDelete: Restrict)
+  unidade               Unidade   @relation(fields: [unidadeId], references: [id], onDelete: Restrict)
+  /// Quando o morador foi avisado de que a liberação vai vencer (§17).
+  avisadoDoVencimentoEm DateTime? @map("avisado_do_vencimento_em") @db.Timestamptz(3)
 
   @@index([condominioId, ate])
   @@index([condominioId, placaHash])

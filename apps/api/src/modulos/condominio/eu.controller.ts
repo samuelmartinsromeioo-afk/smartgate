@@ -1,11 +1,23 @@
-import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 
 import { BancoService } from '../../nucleo/banco/banco.service.js';
 import { UsuarioAtual, type UsuarioAutenticado } from '../../nucleo/http/guardas.js';
 import { validar } from '../../nucleo/http/validar.js';
+import { AVISOS_OPCIONAIS } from './notificacoes.js';
 
 const filtroSchema = z.object({ naoLidas: z.enum(['true', 'false']).optional() });
+
+/** Avisos que a pessoa pode desligar (§17). O resto não se desliga. */
+const preferenciasSchema = z.object(
+  Object.fromEntries(AVISOS_OPCIONAIS.map((a) => [a, z.boolean()])) as Record<(typeof AVISOS_OPCIONAIS)[number], z.ZodBoolean>,
+).partial();
+
+const dispositivoSchema = z.object({
+  plataforma: z.enum(['ANDROID', 'IOS', 'WEB']),
+  /** Token do serviço de push. Só vale lá; não identifica a pessoa fora dele. */
+  token: z.string().min(20).max(500),
+});
 
 /**
  * O que é do próprio usuário, em todos os condomínios dele. A consulta é
@@ -47,6 +59,61 @@ export class EuController {
         orderBy: [{ prioridade: 'asc' }, { criadaEm: 'desc' }],
         take: 100,
       }),
+    );
+  }
+
+  /** Quais avisos esta pessoa recebe. O que não aparece aqui é ligado. */
+  @Get('preferencias')
+  preferencias(@UsuarioAtual() u: UsuarioAutenticado) {
+    return this.banco.comPlataforma('ler as próprias preferências de aviso', async (tx) => {
+      const p = await tx.usuario.findUniqueOrThrow({ where: { id: u.id }, select: { preferenciasDeAviso: true } });
+      const salvas = typeof p.preferenciasDeAviso === 'object' && p.preferenciasDeAviso !== null && !Array.isArray(p.preferenciasDeAviso)
+        ? (p.preferenciasDeAviso as Record<string, unknown>)
+        : {};
+      // Ausente = ligado: ninguém deixa de ser avisado por não ter mexido aqui.
+      return Object.fromEntries(AVISOS_OPCIONAIS.map((a) => [a, salvas[a] !== false]));
+    });
+  }
+
+  @Put('preferencias')
+  salvarPreferencias(@Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado) {
+    const d = validar(preferenciasSchema, corpo);
+    return this.banco.comPlataforma('salvar as próprias preferências de aviso', async (tx) => {
+      const atual = await tx.usuario.findUniqueOrThrow({ where: { id: u.id }, select: { preferenciasDeAviso: true } });
+      const base = typeof atual.preferenciasDeAviso === 'object' && atual.preferenciasDeAviso !== null && !Array.isArray(atual.preferenciasDeAviso)
+        ? (atual.preferenciasDeAviso as Record<string, unknown>)
+        : {};
+      const depois = { ...base, ...d };
+      await tx.usuario.update({ where: { id: u.id }, data: { preferenciasDeAviso: depois } });
+      return Object.fromEntries(AVISOS_OPCIONAIS.map((a) => [a, depois[a] !== false]));
+    });
+  }
+
+  /**
+   * Registra o aparelho para aviso por push. O envio é da Fase 7; o registro
+   * fica aqui para o aparelho já ser conhecido quando ele entrar.
+   */
+  @Post('dispositivos')
+  registrarDispositivo(@Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado) {
+    const d = validar(dispositivoSchema, corpo);
+    return this.banco.comPlataforma('registrar o próprio aparelho', async (tx) => {
+      // O mesmo token pode trocar de dono (celular que mudou de pessoa).
+      const r = await tx.dispositivo.upsert({
+        where: { token: d.token },
+        create: { usuarioId: u.id, plataforma: d.plataforma, token: d.token, ultimoUsoEm: new Date() },
+        update: { usuarioId: u.id, plataforma: d.plataforma, ultimoUsoEm: new Date() },
+        select: { id: true, plataforma: true, criadoEm: true },
+      });
+      return r;
+    });
+  }
+
+  @Delete('dispositivos')
+  @HttpCode(204)
+  async esquecerDispositivo(@Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado): Promise<void> {
+    const d = validar(dispositivoSchema.pick({ token: true }), corpo);
+    await this.banco.comPlataforma('esquecer o próprio aparelho', (tx) =>
+      tx.dispositivo.deleteMany({ where: { token: d.token, usuarioId: u.id } }),
     );
   }
 

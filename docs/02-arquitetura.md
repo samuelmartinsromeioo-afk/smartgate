@@ -234,8 +234,9 @@ smartgate/
 ├── apps/
 │   ├── api/             ← NestJS, modo "nuvem"
 │   ├── local/           ← servidor local: canal com a nuvem, receptor de câmeras, decisão
-│   ├── web/             ← painéis + portaria (React)
-│   └── app/             ← app do morador (Expo)
+│   ├── portaria/        ← tela da portaria (React), servida pelo servidor local
+│   ├── web/             ← painéis do condomínio e da plataforma (React)
+│   └── morador/         ← aplicativo do morador (React, web instalável)
 ├── servicos/
 │   └── reconhecimento/  ← Python: segunda leitura (fast-alpr + ONNX), processo separado
 ├── infra/               ← docker-compose, instalador do servidor local, backup
@@ -257,6 +258,15 @@ próprio ciclo de vida) — o que o liga ao resto é só o contrato HTTP. E a l�
 do portão ganhou pacote próprio, `packages/portao`, pelo mesmo motivo que a do
 reconhecimento ganhou: ela decide o que pode ser comandado, e isso tem que ser
 testável sem portão nenhum.
+
+**Mudou na Fase 6:** as telas viraram três aplicações, não duas. A da
+portaria é separada porque ela é servida pelo SERVIDOR LOCAL e não pode
+conter código que fale com a nuvem — é o que garante que ela funcione sem
+internet. E o aplicativo do morador saiu do Expo para web instalável: o que
+o §12.4 pede não exige recurso nativo, e assim a correção chega sem esperar
+revisão de loja. O que falta disso é o push do sistema operacional, que é
+Fase 7 — o registro de aparelho já existe. Detalhes em
+[09-fase6-interfaces.md](09-fase6-interfaces.md).
 
 ---
 

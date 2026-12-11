@@ -309,6 +309,83 @@ async function main(): Promise<void> {
   const tipos = (avisos.corpo as { tipo: string }[]).map((a) => a.tipo);
   confere('a gestão é avisada da operação manual na portaria', tipos.includes('OPERACAO_MANUAL'), tipos);
 
+  // --- o que o morador faz pelo aplicativo -----------------------------------------
+  secao('Aplicativo do morador');
+  const moradorToken = await entrar(emailDe('f6-morador'), morador.corpo.senhaInicial);
+  const meus = await http('GET', '/eu/condominios', undefined, moradorToken);
+  confere('o morador vê só o condomínio dele, com a unidade', (meus.corpo as { id: string; unidades: unknown[] }[])[0]?.id === C, meus.corpo);
+
+  const meuVeiculo = await http('POST', `${base}/veiculos`, { unidadeId: A101, placa: 'JKL5M67', cor: 'branco', categoria: 'CARRO' }, moradorToken);
+  confere('veículo cadastrado pelo morador fica PENDENTE (não abre nada)', meuVeiculo.corpo.situacao === 'PENDENTE', meuVeiculo.corpo);
+
+  const listaDoMorador = await http('GET', `${base}/veiculos`, undefined, moradorToken);
+  confere('a lista do morador diz se ele pediu aviso daquele carro', (listaDoMorador.corpo as { avisarMe?: boolean }[]).every((v) => typeof v.avisarMe === 'boolean'), listaDoMorador.corpo);
+
+  await http('POST', `${base}/veiculos/${meuVeiculo.corpo.id}/aviso`, {}, moradorToken);
+  const comAviso = await http('GET', `${base}/veiculos`, undefined, moradorToken);
+  confere('pedido o aviso, a lista passa a dizer que sim', (comAviso.corpo as { id: string; avisarMe?: boolean }[]).find((v) => v.id === meuVeiculo.corpo.id)?.avisarMe === true);
+
+  const liberou = await http('POST', `${base}/visitantes`, { unidadeId: A101, placa: 'QRS4T56', cor: 'preto', duracao: '1d', avisarMorador: true }, moradorToken);
+  confere('o morador libera visitante com prazo pronto', liberou.status === 201 && liberou.corpo.ate != null, liberou.corpo);
+  const minhas = await http('GET', `${base}/visitantes`, undefined, moradorToken);
+  confere('e o aplicativo mostra se a liberação chegou à portaria', (minhas.corpo as { naPortaria: boolean }[]).every((l) => typeof l.naPortaria === 'boolean'));
+
+  // --- preferências de aviso -------------------------------------------------------
+  secao('Preferências de aviso (§17)');
+  const prefs = await http('GET', '/eu/preferencias', undefined, moradorToken);
+  confere('tudo começa ligado: ninguém deixa de ser avisado por não ter mexido', Object.values(prefs.corpo as Record<string, boolean>).every((v) => v === true), prefs.corpo);
+
+  const desligou = await http('PUT', '/eu/preferencias', { VISITANTE_POR_VENCER: false }, moradorToken);
+  confere('o morador desliga um aviso opcional', (desligou.corpo as Record<string, boolean>).VISITANTE_POR_VENCER === false, desligou.corpo);
+  const naoExiste = await http('PUT', '/eu/preferencias', { EMERGENCIA: false }, moradorToken);
+  confere('aviso que não é opcional nem aparece para desligar', naoExiste.status === 400 || (naoExiste.corpo as Record<string, unknown>).EMERGENCIA === undefined, naoExiste.corpo);
+
+  // Uma liberação que vence em 30 min: a varredura avisa quem criou.
+  const quase = await http(
+    'POST',
+    `${base}/visitantes`,
+    { unidadeId: A101, placa: 'TUV7X89', cor: 'cinza', ate: new Date(Date.now() + 30 * 60_000).toISOString(), avisarMorador: true },
+    moradorToken,
+  );
+  confere('liberação curta criada', quase.status === 201, quase.corpo);
+  const varredura = await http('POST', '/plataforma/manutencao/avisos', {}, superToken);
+  confere('a varredura de avisos roda', varredura.status === 200, varredura.corpo);
+  const avisosDoMorador = await http('GET', '/eu/notificacoes', undefined, moradorToken);
+  const tiposDoMorador = (avisosDoMorador.corpo as { tipo: string }[]).map((a) => a.tipo);
+  confere('com o aviso DESLIGADO, nada de "visitante por vencer" chega', !tiposDoMorador.includes('VISITANTE_POR_VENCER'), tiposDoMorador);
+
+  // Religando, a próxima liberação por vencer avisa.
+  await http('PUT', '/eu/preferencias', { VISITANTE_POR_VENCER: true }, moradorToken);
+  const outra = await http(
+    'POST',
+    `${base}/visitantes`,
+    { unidadeId: A101, placa: 'WXY1Z23', cor: 'verde', ate: new Date(Date.now() + 25 * 60_000).toISOString(), avisarMorador: true },
+    moradorToken,
+  );
+  confere('outra liberação curta criada', outra.status === 201, outra.corpo);
+  await http('POST', '/plataforma/manutencao/avisos', {}, superToken);
+  const depois = await http('GET', '/eu/notificacoes', undefined, moradorToken);
+  const porVencer = (depois.corpo as { tipo: string; corpo: string }[]).filter((a) => a.tipo === 'VISITANTE_POR_VENCER');
+  confere('religado, o aviso chega', porVencer.length === 1, (depois.corpo as { tipo: string }[]).map((a) => a.tipo));
+  confere('e o texto do aviso não traz placa (ele é gravado em claro)', porVencer.every((a) => !/[A-Z]{3}[0-9][A-Z][0-9]{2}/.test(a.corpo)), porVencer.map((a) => a.corpo));
+
+  const denovo = await http('POST', '/plataforma/manutencao/avisos', {}, superToken);
+  confere('a mesma liberação não avisa duas vezes', (denovo.corpo as { enviados: number }).enviados === 0, denovo.corpo);
+
+  // --- aparelho para push ----------------------------------------------------------
+  secao('Aparelho para aviso por push');
+  const aparelho = await http('POST', '/eu/dispositivos', { plataforma: 'WEB', token: 'token-de-push-' + sufixo + '-aaaaaaaaaaaa' }, moradorToken);
+  confere('o aparelho fica registrado para a Fase 7', aparelho.status === 201 && aparelho.corpo.id != null, aparelho.corpo);
+  const curto = await http('POST', '/eu/dispositivos', { plataforma: 'WEB', token: 'curto' }, moradorToken);
+  confere('token inválido é recusado', curto.status === 400);
+  const esqueceu = await http('DELETE', '/eu/dispositivos', { token: `token-de-push-${sufixo}-aaaaaaaaaaaa` }, moradorToken);
+  confere('e o morador pode esquecer o aparelho', esqueceu.status === 204);
+
+  // --- aprovação do veículo --------------------------------------------------------
+  secao('Aprovação do veículo pela gestão');
+  const aprovado = await http('POST', `${base}/veiculos/${meuVeiculo.corpo.id}/aprovar`, {}, admin);
+  confere('a gestão aprova e o veículo fica ATIVO', aprovado.corpo.situacao === 'ATIVO', aprovado.corpo);
+
   // --- suspender o condomínio ------------------------------------------------------
   secao('Suspender um condomínio');
   const suspenso = await http('PATCH', `/plataforma/condominios/${C}`, { situacao: 'SUSPENSO', motivo: 'contrato em atraso' }, superToken);

@@ -42,6 +42,13 @@ const linhas = [
   '# PORTAO_ENTRADA_SEGREDO=',
   '# Driver ainda não testado em bancada só sobe com isto em 1 (não recomendado).',
   '# PERMITIR_CONTROLADORA_NAO_VERIFICADA=0',
+  '# --- Telas (Fase 6) ---',
+  '# A nuvem serve os painéis em / e o aplicativo do morador em /app.',
+  'SITE_DO_PAINEL=apps/web/dist',
+  'SITE_DO_APP=apps/morador/dist',
+  '# O servidor local serve a tela da portaria na rede do condomínio.',
+  'SITE_DA_PORTARIA=apps/portaria/dist',
+  'PORTA_DA_PORTARIA=8081',
   '',
 ];
 writeFileSync(arquivo, linhas.join('\n'), { mode: 0o600 });

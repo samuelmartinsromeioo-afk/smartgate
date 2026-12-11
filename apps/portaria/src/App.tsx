@@ -72,7 +72,7 @@ export function App() {
   // Avisos ao vivo.
   useEffect(() => {
     if (pessoa == null) return undefined;
-    const fonte = new EventSource('portaria/eventos', { withCredentials: true });
+    const fonte = new EventSource('/portaria/eventos', { withCredentials: true });
     const mexeu = () => void recarregar();
     fonte.addEventListener('pronto', () => setAoVivo(true));
     fonte.addEventListener('fila', mexeu);

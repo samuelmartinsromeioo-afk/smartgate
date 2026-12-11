@@ -28,7 +28,7 @@ export class ErroDaApi extends Error {
 async function pedir<T>(caminho: string, opcoes: { metodo?: string; corpo?: unknown } = {}): Promise<T> {
   let r: Response;
   try {
-    r = await fetch(caminho, {
+    r = await fetch(caminho.startsWith('/') ? caminho : `/${caminho}`, {
       method: opcoes.metodo ?? 'GET',
       credentials: 'same-origin',
       headers: {

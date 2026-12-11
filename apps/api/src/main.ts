@@ -20,6 +20,7 @@ async function iniciar(): Promise<void> {
   app.use(helmet());
   app.useBodyParser('json', { limit: '100kb' });
   servirPainel(app);
+  servirApp(app);
   app.enableShutdownHooks();
   app.get(SyncGateway).anexar(app.getHttpServer());
   await app.listen(config.PORTA);
@@ -59,12 +60,45 @@ function servirPainel(app: NestExpressApplication): void {
       );
     },
   });
-  const daApi = ['/auth', '/condominios', '/plataforma', '/eu', '/sync', '/saude'];
+  // O app do morador tem a sua própria rota; ele não cai no index do painel.
+  const daApi = ['/auth', '/condominios', '/plataforma', '/eu', '/sync', '/saude', '/app'];
   app.use((req: { method: string; path: string }, res: { sendFile(c: string): void }, proximo: () => void) => {
     if (req.method !== 'GET' || daApi.some((p) => req.path === p || req.path.startsWith(`${p}/`))) return proximo();
     return res.sendFile(indice);
   });
   log.log(`painel servido de ${raiz}`);
+}
+
+/**
+ * Serve o aplicativo do morador em `/app`, da mesma origem — mesmo motivo do
+ * painel: nada de CORS, e o cookie da renovação funciona sem ajuste.
+ */
+function servirApp(app: NestExpressApplication): void {
+  const pasta = process.env.SITE_DO_APP;
+  if (pasta == null || pasta.length === 0) return;
+  const raiz = resolve(pasta);
+  const indice = join(raiz, 'index.html');
+  const log = new Logger('SmartGate');
+  if (!existsSync(indice)) {
+    log.warn(`SITE_DO_APP aponta para ${raiz}, mas não há index.html lá`);
+    return;
+  }
+  app.useStaticAssets(raiz, {
+    prefix: '/app',
+    index: false,
+    redirect: false,
+    setHeaders: (res, caminho) => {
+      res.setHeader(
+        'cache-control',
+        caminho.endsWith('index.html') ? 'no-store' : 'public, max-age=31536000, immutable',
+      );
+    },
+  });
+  app.use((req: { method: string; path: string }, res: { sendFile(c: string): void }, proximo: () => void) => {
+    if (req.method !== 'GET' || !(req.path === '/app' || req.path.startsWith('/app/'))) return proximo();
+    return res.sendFile(indice);
+  });
+  log.log(`aplicativo do morador servido de ${raiz}`);
 }
 
 void iniciar();
