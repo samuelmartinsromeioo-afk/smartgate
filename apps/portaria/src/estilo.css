@@ -1,0 +1,382 @@
+/*
+ * Tela da portaria.
+ *
+ * As decisões visuais aqui vêm do §12.3 e do §12.5 do prompt mestre, não de
+ * gosto: texto grande, poucos botões, contraste alto e nada que dependa só de
+ * cor. A tela fica num monitor da portaria o turno inteiro, muitas vezes com
+ * luz batendo, e quem a usa pode não ter familiaridade com computador.
+ *
+ *  - base de 20px (o padrão do navegador é 16): a placa precisa ser lida de
+ *    pé, a um metro do monitor;
+ *  - alvo de clique mínimo de 56px, acima dos 44 recomendados: clique errado
+ *    na portaria abre portão;
+ *  - gravidade sempre com ÍCONE e TEXTO, nunca só cor;
+ *  - tema claro e escuro: portaria de dia tem sol na tela, de madrugada não.
+ */
+
+:root {
+  --fonte: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --raio: 10px;
+  --alvo: 56px;
+
+  --fundo: #f4f6f8;
+  --papel: #ffffff;
+  --borda: #c9d2db;
+  --texto: #11181f;
+  --texto-fraco: #4c5a68;
+
+  --grave-fundo: #fdecec;
+  --grave-borda: #c0392b;
+  --grave-texto: #8a1c12;
+  --atencao-fundo: #fdf4e3;
+  --atencao-borda: #b7791f;
+  --atencao-texto: #7a4f07;
+  --info-fundo: #eaf4ff;
+  --info-borda: #2b6cb0;
+  --info-texto: #1a4e8a;
+  --ok-fundo: #e9f7ef;
+  --ok-borda: #1e7e45;
+  --ok-texto: #14562f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fundo: #0f141a;
+    --papel: #19212a;
+    --borda: #35414e;
+    --texto: #f0f4f8;
+    --texto-fraco: #a9b6c3;
+
+    --grave-fundo: #3a1714;
+    --grave-borda: #e74c3c;
+    --grave-texto: #ffb4ab;
+    --atencao-fundo: #3a2d12;
+    --atencao-borda: #e0a93b;
+    --atencao-texto: #ffd98a;
+    --info-fundo: #142a40;
+    --info-borda: #63a4e8;
+    --info-texto: #bcdcff;
+    --ok-fundo: #12301f;
+    --ok-borda: #3fbf6f;
+    --ok-texto: #a7e9c0;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 20px;
+}
+
+body {
+  margin: 0;
+  font-family: var(--fonte);
+  background: var(--fundo);
+  color: var(--texto);
+  /* A portaria não dá zoom com os dedos num monitor; e seleção acidental de
+     texto com o mouse só atrapalha. */
+  -webkit-text-size-adjust: 100%;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  min-height: var(--alvo);
+  padding: 0 1.2rem;
+  border: 2px solid var(--borda);
+  border-radius: var(--raio);
+  background: var(--papel);
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--info-borda);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Foco sempre visível: muita portaria usa teclado, e teclado sem foco visível
+   é teclado inutilizável. */
+:focus-visible {
+  outline: 3px solid var(--info-borda);
+  outline-offset: 2px;
+}
+
+input[type='text'],
+input[type='password'],
+select {
+  min-height: var(--alvo);
+  width: 100%;
+  padding: 0 0.8rem;
+  border: 2px solid var(--borda);
+  border-radius: var(--raio);
+  background: var(--papel);
+}
+
+/* --- estrutura ----------------------------------------------------------- */
+
+.topo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem 1.4rem;
+  align-items: center;
+  padding: 0.7rem 1rem;
+  background: var(--papel);
+  border-bottom: 2px solid var(--borda);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.topo h1 {
+  font-size: 1.1rem;
+  margin: 0;
+  letter-spacing: 0.02em;
+}
+
+.topo .espaco {
+  flex: 1;
+}
+
+.corpo {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 1rem 1rem 4rem;
+}
+
+.abas {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin: 1rem 0;
+}
+
+.abas button[aria-current='true'] {
+  border-color: var(--info-borda);
+  background: var(--info-fundo);
+  color: var(--info-texto);
+  font-weight: 700;
+}
+
+.cartao {
+  background: var(--papel);
+  border: 2px solid var(--borda);
+  border-radius: var(--raio);
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+
+.cartao h2,
+.cartao h3 {
+  margin: 0 0 0.6rem;
+}
+
+/* --- gravidade: borda, fundo E ícone ------------------------------------- */
+
+.grave {
+  background: var(--grave-fundo);
+  border-color: var(--grave-borda);
+  color: var(--grave-texto);
+}
+.atencao {
+  background: var(--atencao-fundo);
+  border-color: var(--atencao-borda);
+  color: var(--atencao-texto);
+}
+.informacao {
+  background: var(--info-fundo);
+  border-color: var(--info-borda);
+  color: var(--info-texto);
+}
+.ok {
+  background: var(--ok-fundo);
+  border-color: var(--ok-borda);
+  color: var(--ok-texto);
+}
+
+.selo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.6rem;
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.icone {
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- caso da fila -------------------------------------------------------- */
+
+.caso {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  border-width: 3px;
+}
+
+@media (min-width: 760px) {
+  .caso.com-imagem {
+    grid-template-columns: 320px minmax(0, 1fr);
+  }
+}
+
+.caso img {
+  width: 100%;
+  border-radius: var(--raio);
+  background: var(--fundo);
+  border: 2px solid var(--borda);
+}
+
+.placa {
+  font-size: 2.6rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.1;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.motivos {
+  list-style: none;
+  margin: 0.8rem 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.motivos li {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  padding: 0.5rem 0.7rem;
+  border-left: 6px solid currentColor;
+  border-radius: 6px;
+}
+
+.acoes {
+  display: flex;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+  margin-top: 0.8rem;
+}
+
+.acoes button {
+  flex: 1 1 14rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.confirmar {
+  background: var(--ok-fundo);
+  border-color: var(--ok-borda);
+  color: var(--ok-texto);
+}
+
+.negar {
+  background: var(--grave-fundo);
+  border-color: var(--grave-borda);
+  color: var(--grave-texto);
+}
+
+.linha {
+  display: flex;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.campo {
+  display: grid;
+  gap: 0.3rem;
+  flex: 1 1 12rem;
+}
+
+.campo label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--texto-fraco);
+}
+
+.fraco {
+  color: var(--texto-fraco);
+  font-size: 0.9rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.6rem 0.5rem;
+  border-bottom: 1px solid var(--borda);
+}
+
+th {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--texto-fraco);
+}
+
+.entrar {
+  max-width: 30rem;
+  margin: 8vh auto;
+}
+
+.pessoas {
+  display: grid;
+  gap: 0.6rem;
+  margin: 1rem 0;
+}
+
+.pessoas button {
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 1.05rem;
+}
+
+.pessoas button[aria-pressed='true'] {
+  border-color: var(--info-borda);
+  background: var(--info-fundo);
+  color: var(--info-texto);
+  font-weight: 700;
+}
+
+.vazio {
+  text-align: center;
+  padding: 2.5rem 1rem;
+  color: var(--texto-fraco);
+}
+
+/* Quem pede menos movimento não ganha nenhum. */
+@media (prefers-reduced-motion: no-preference) {
+  .novo {
+    animation: aparecer 220ms ease-out;
+  }
+  @keyframes aparecer {
+    from {
+      transform: translateY(-6px);
+      opacity: 0.4;
+    }
+  }
+}

@@ -53,6 +53,7 @@ const cadastros = (o: Partial<Cadastros> = {}): Cadastros => ({
     },
   ],
   emergencias: [],
+  usuariosDaPortaria: [],
   ...o,
 });
 

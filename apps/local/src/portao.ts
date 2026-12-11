@@ -185,9 +185,15 @@ export class Portoes {
     return e !== 'BLOQUEADO' && e !== 'FALHA' && e !== 'MANUAL' && e !== 'EMERGENCIA';
   }
 
-  /** Estado de cada portão, para o log e para o simulador de bancada. */
-  estados(): readonly { nome: string; estado: EstadoDoPortao; muda: boolean }[] {
+  /**
+   * Estado de cada portão: para o log, para a bancada e para a tela da
+   * portaria. A `chave` é o que identifica o portão nos comandos — sem ela, a
+   * tela não saberia em qual portão está mandando abrir.
+   */
+  estados(): readonly { chave: string; portaoId: string | null; nome: string; estado: EstadoDoPortao; muda: boolean }[] {
     return [...this.ligados.values()].map((p) => ({
+      chave: p.chave,
+      portaoId: p.portaoId,
       nome: p.nome,
       estado: p.maquina.estado,
       muda: this.saude.get(p.chave)?.muda === true,

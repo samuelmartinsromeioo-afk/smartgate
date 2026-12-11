@@ -7,13 +7,14 @@ import { EuController } from './eu.controller.js';
 import { GestaoController } from './gestao.controller.js';
 import { HistoricoController } from './historico.controller.js';
 import { MoradoresController } from './moradores.controller.js';
+import { PortariaController } from './portaria.controller.js';
 import { RetencaoService } from './retencao.service.js';
 import { VeiculosController } from './veiculos.controller.js';
 import { VisitantesController } from './visitantes.controller.js';
 
 @Module({
   imports: [SyncModule],
-  controllers: [GestaoController, MoradoresController, VeiculosController, VisitantesController, EmergenciasController, HistoricoController, EuController],
+  controllers: [GestaoController, MoradoresController, VeiculosController, VisitantesController, EmergenciasController, HistoricoController, EuController, PortariaController],
   providers: [CondominioService, RetencaoService],
   exports: [RetencaoService],
 })

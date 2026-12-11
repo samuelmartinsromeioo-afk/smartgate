@@ -17,6 +17,7 @@
     "@sg/protocolo": "*",
     "@sg/reconhecimento": "*",
     "@sg/regras": "*",
+    "argon2": "^0.41.1",
     "ws": "^8.18.0",
     "zod": "^4.6.7"
   },

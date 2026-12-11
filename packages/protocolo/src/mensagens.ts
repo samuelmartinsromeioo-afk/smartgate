@@ -155,10 +155,35 @@ export const portaoDoPacoteSchema = z.object({
   abrePeloLaco: z.boolean(),
 });
 
+/**
+ * Quem pode entrar na TELA DA PORTARIA, no servidor local (Fase 6).
+ *
+ * Por que a senha é outra, e não a do painel: o computador da portaria é a
+ * máquina mais exposta do condomínio, e o servidor local guarda o pacote em
+ * disco. Se esse hash vazasse e fosse o da conta, a credencial serviria
+ * também para a nuvem, onde se mexe em cadastro. Com uma senha só da
+ * portaria, o pior caso fica limitado à portaria — e ela é revogável sem
+ * mexer na conta da pessoa.
+ *
+ * Por isso também não há MFA aqui: é um terminal compartilhado dentro da
+ * portaria, na rede local. O painel da nuvem, que altera cadastros, continua
+ * exigindo MFA.
+ */
+export const usuarioDaPortariaSchema = z.object({
+  id: uuid,
+  nome: z.string().max(120),
+  papel: z.enum(['ADMIN_CONDOMINIO', 'SINDICO', 'PORTEIRO']),
+  /** Hash argon2id da senha da portaria. Nunca a senha, nunca a da conta. */
+  senhaHash: z.string().min(16).max(300),
+});
+export type UsuarioDaPortaria = z.infer<typeof usuarioDaPortariaSchema>;
+
 export const cadastrosSchema = z.object({
   condominio: z.object({ id: uuid, nome: z.string(), fuso: z.string() }),
   configuracao: configuracaoLocalSchema,
   portoes: z.array(portaoDoPacoteSchema),
+  /** Quem entra na tela da portaria sem internet (Fase 6). */
+  usuariosDaPortaria: z.array(usuarioDaPortariaSchema).max(100).default([]),
   veiculos: z.array(veiculoDoPacoteSchema),
   liberacoesDeVisitante: z.array(liberacaoDoPacoteSchema),
   emergencias: z.array(emergenciaDoPacoteSchema),
@@ -230,6 +255,9 @@ export type DadosDeEstadoDoPortao = z.infer<typeof dadosDeEstadoDoPortaoSchema>;
 
 export const ACOES_MANUAIS = [
   'ABRIR_PORTAO',
+  /** A portaria resolveu um caso que a regra mandou para uma pessoa (Fase 6). */
+  'CONFIRMAR_ACESSO',
+  'NEGAR_ACESSO',
   'BLOQUEAR_PORTAO',
   'LIBERAR_PORTAO',
   'LIMPAR_FALHA',
@@ -253,6 +281,8 @@ export const dadosDeOperacaoManualSchema = z.object({
   validoAte: instante.nullish(),
   /** `false` quando a verificação local recusou o comando. */
   atendido: z.boolean(),
+  /** Evento de acesso que a portaria estava resolvendo, quando for o caso. */
+  acessoId: uuid.nullish(),
 });
 export type DadosDeOperacaoManual = z.infer<typeof dadosDeOperacaoManualSchema>;
 

@@ -5,6 +5,9 @@ import type { Tx } from '../../nucleo/banco/banco.service.js';
 import type { Cifra } from '../../nucleo/seguranca/cifra.js';
 import { lerConfiguracao } from '../condominio/configuracao.js';
 
+/** Da mais forte para a mais fraca: é a que a tela da portaria usa. */
+const PAPEL_NA_PORTARIA = ['ADMIN_CONDOMINIO', 'SINDICO', 'PORTEIRO'] as const;
+
 /** Liberações já vencidas continuam no pacote por este tempo (motivo "vencido" em vez de "desconhecido"). */
 const MANTER_VENCIDAS_MS = 24 * 3_600_000;
 
@@ -18,7 +21,7 @@ export async function montarCadastros(tx: Tx, condominioId: string, cifra: Cifra
   const agora = new Date();
   const c = await tx.condominio.findUniqueOrThrow({ where: { id: condominioId } });
   const cfg = lerConfiguracao(c.configuracao);
-  const [portoes, veiculos, liberacoes, emergencias] = await Promise.all([
+  const [portoes, veiculos, liberacoes, emergencias, senhasDaPortaria] = await Promise.all([
     tx.portao.findMany({ where: { condominioId, ativo: true }, select: { id: true, nome: true, sentido: true, abrePeloLaco: true } }),
     tx.veiculo.findMany({
       where: { condominioId, situacao: { not: 'REMOVIDO' } },
@@ -29,6 +32,12 @@ export async function montarCadastros(tx: Tx, condominioId: string, cifra: Cifra
       include: { unidade: { select: { situacao: true } } },
     }),
     tx.emergencia.findMany({ where: { condominioId, encerradaEm: null, ate: { gt: agora } } }),
+    // Quem entra na tela da portaria com a internet fora (Fase 6). Vai só o
+    // hash da senha DA PORTARIA, nunca o da conta.
+    tx.senhaDaPortaria.findMany({
+      where: { condominioId, usuario: { situacao: 'ATIVO' } },
+      include: { usuario: { select: { nome: true, papeis: { where: { condominioId }, select: { papel: true } } } } },
+    }),
   ]);
   return {
     condominio: { id: c.id, nome: c.nome, fuso: c.fuso },
@@ -59,5 +68,11 @@ export async function montarCadastros(tx: Tx, condominioId: string, cifra: Cifra
       categoria: l.categoria,
     }]),
     emergencias: emergencias.map((e) => ({ id: e.id, unidadeId: e.unidadeId, de: e.de.toISOString(), ate: e.ate.toISOString() })),
+    // Quem perdeu o papel de portaria mas ainda tem senha fica de fora: sem
+    // papel, não entra. O papel mais forte é o que vale na tela.
+    usuariosDaPortaria: senhasDaPortaria.flatMap((s) => {
+      const papel = PAPEL_NA_PORTARIA.find((p) => s.usuario.papeis.some((x) => x.papel === p));
+      return papel == null ? [] : [{ id: s.usuarioId, nome: s.usuario.nome, papel, senhaHash: s.senhaHash }];
+    }),
   };
 }

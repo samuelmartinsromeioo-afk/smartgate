@@ -10,12 +10,13 @@
   "workspaces": [
     "packages/*",
     "apps/api",
-    "apps/local"
+    "apps/local",
+    "apps/portaria"
   ],
   "scripts": {
     "//ordem": "Os pacotes compilam antes dos apps, que os resolvem por node_modules apontando para dist.",
     "build:packages": "npm run build -w @sg/protocolo && npm run build -w @sg/regras && npm run build -w @sg/reconhecimento && npm run build -w @sg/portao && npm run build -w @sg/drivers",
-    "build": "npm run build:packages && npm run build -w @sg/api && npm run build -w @sg/local",
+    "build": "npm run build:packages && npm run build -w @sg/api && npm run build -w @sg/local && npm run build -w @sg/portaria",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "npm run build:packages && npm run typecheck --workspaces --if-present",
     "test": "vitest run",

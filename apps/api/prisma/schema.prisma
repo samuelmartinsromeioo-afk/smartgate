@@ -42,62 +42,88 @@ enum Papel {
 }
 
 model Condominio {
-  id                  String               @id @default(uuid()) @db.Uuid
-  nome                String
-  cnpj                String?
-  fuso                String               @default("America/Sao_Paulo")
-  situacao            SituacaoDoCondominio @default(ATIVO)
+  id                 String               @id @default(uuid()) @db.Uuid
+  nome               String
+  cnpj               String?
+  fuso               String               @default("America/Sao_Paulo")
+  situacao           SituacaoDoCondominio @default(ATIVO)
   /// Sobe a cada mudança de cadastro: é a versão do pacote entregue ao servidor local.
-  versaoDosCadastros  Int                  @default(1) @map("versao_dos_cadastros")
-  configuracao        Json                 @default("{}")
-  criadoEm            DateTime             @default(now()) @map("criado_em") @db.Timestamptz(3)
-  atualizadoEm        DateTime             @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  versaoDosCadastros Int                  @default(1) @map("versao_dos_cadastros")
+  configuracao       Json                 @default("{}")
+  criadoEm           DateTime             @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm       DateTime             @updatedAt @map("atualizado_em") @db.Timestamptz(3)
 
-  papeis              PapelDoUsuario[]
-  servidoresLocais    ServidorLocal[]
-  eventos             EventoRecebido[]
-  unidades            Unidade[]
-  portoes             Portao[]
+  papeis           PapelDoUsuario[]
+  servidoresLocais ServidorLocal[]
+  eventos          EventoRecebido[]
+  unidades         Unidade[]
+  portoes          Portao[]
+  senhasDaPortaria SenhaDaPortaria[]
 
   @@map("condominiums")
 }
 
 model Usuario {
-  id                    String            @id @default(uuid()) @db.Uuid
-  email                 String            @unique
-  nome                  String
-  senhaHash             String            @map("senha_hash")
-  situacao              SituacaoDoUsuario @default(ATIVO)
-  falhasDeLogin         Int               @default(0) @map("falhas_de_login")
-  bloqueadoAte          DateTime?         @map("bloqueado_ate") @db.Timestamptz(3)
+  id                   String            @id @default(uuid()) @db.Uuid
+  email                String            @unique
+  nome                 String
+  senhaHash            String            @map("senha_hash")
+  situacao             SituacaoDoUsuario @default(ATIVO)
+  falhasDeLogin        Int               @default(0) @map("falhas_de_login")
+  bloqueadoAte         DateTime?         @map("bloqueado_ate") @db.Timestamptz(3)
   /// Segredo TOTP cifrado (AES-256-GCM, CHAVE_DE_CIFRA).
-  mfaSegredo            String?           @map("mfa_segredo")
-  mfaSegredoPendente    String?           @map("mfa_segredo_pendente")
-  mfaAtivadoEm          DateTime?         @map("mfa_ativado_em") @db.Timestamptz(3)
+  mfaSegredo           String?           @map("mfa_segredo")
+  mfaSegredoPendente   String?           @map("mfa_segredo_pendente")
+  mfaAtivadoEm         DateTime?         @map("mfa_ativado_em") @db.Timestamptz(3)
   /// Último contador TOTP aceito: impede reusar o mesmo código na janela.
-  mfaUltimoContador     Int?              @map("mfa_ultimo_contador")
+  mfaUltimoContador    Int?              @map("mfa_ultimo_contador")
   /// HMAC dos códigos de recuperação ainda não usados.
-  codigosDeRecuperacao  String[]          @default([]) @map("codigos_de_recuperacao")
-  criadoEm              DateTime          @default(now()) @map("criado_em") @db.Timestamptz(3)
-  atualizadoEm          DateTime          @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  codigosDeRecuperacao String[]          @default([]) @map("codigos_de_recuperacao")
+  criadoEm             DateTime          @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm         DateTime          @updatedAt @map("atualizado_em") @db.Timestamptz(3)
 
-  papeis                PapelDoUsuario[]
-  sessoes               Sessao[]
-  moradias              Morador[]
+  papeis           PapelDoUsuario[]
+  senhasDaPortaria SenhaDaPortaria[]
+  sessoes          Sessao[]
+  moradias         Morador[]
 
   @@map("users")
 }
 
-model PapelDoUsuario {
-  id            String      @id @default(uuid()) @db.Uuid
-  usuarioId     String      @map("user_id") @db.Uuid
-  /// Nulo só para SUPERADMIN e SUPORTE (papéis da plataforma).
-  condominioId  String?     @map("condominium_id") @db.Uuid
-  papel         Papel
-  criadoEm      DateTime    @default(now()) @map("criado_em") @db.Timestamptz(3)
+/// Senha de acesso à TELA DA PORTARIA, por usuário e por condomínio.
+///
+/// É SEPARADA da senha da conta de propósito: o computador da portaria é a
+/// máquina mais exposta do condomínio, e o servidor local guarda em disco o
+/// pacote que leva este hash (é o que permite entrar sem internet). Se o hash
+/// vazasse e fosse o da conta, serviria também para a nuvem, onde se mexe em
+/// cadastro. Assim, o pior caso fica limitado à portaria, e dá para revogar
+/// sem tocar na conta da pessoa.
+model SenhaDaPortaria {
+  usuarioId    String   @map("user_id") @db.Uuid
+  condominioId String   @map("condominium_id") @db.Uuid
+  /// argon2id, os mesmos parâmetros da senha de conta.
+  senhaHash    String   @map("senha_hash")
+  definidaPor  String   @map("definida_por") @db.Uuid
+  criadoEm     DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm DateTime @updatedAt @map("atualizado_em") @db.Timestamptz(3)
 
-  usuario       Usuario     @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
-  condominio    Condominio? @relation(fields: [condominioId], references: [id], onDelete: Restrict)
+  usuario    Usuario    @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  condominio Condominio @relation(fields: [condominioId], references: [id], onDelete: Cascade)
+
+  @@id([usuarioId, condominioId])
+  @@map("gatehouse_passwords")
+}
+
+model PapelDoUsuario {
+  id           String   @id @default(uuid()) @db.Uuid
+  usuarioId    String   @map("user_id") @db.Uuid
+  /// Nulo só para SUPERADMIN e SUPORTE (papéis da plataforma).
+  condominioId String?  @map("condominium_id") @db.Uuid
+  papel        Papel
+  criadoEm     DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+
+  usuario    Usuario     @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  condominio Condominio? @relation(fields: [condominioId], references: [id], onDelete: Restrict)
 
   @@unique([usuarioId, condominioId, papel])
   @@index([condominioId])
@@ -120,7 +146,7 @@ model Sessao {
   ip              String?
   agente          String?
 
-  usuario         Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
 
   @@index([usuarioId, revogadaEm])
   @@index([familia])
@@ -128,20 +154,20 @@ model Sessao {
 }
 
 model ServidorLocal {
-  id                  String     @id @default(uuid()) @db.Uuid
-  condominioId        String     @map("condominium_id") @db.Uuid
-  nome                String
+  id               String    @id @default(uuid()) @db.Uuid
+  condominioId     String    @map("condominium_id") @db.Uuid
+  nome             String
   /// Chave pública Ed25519 (SPKI base64), definida na inscrição.
-  chavePublica        String?    @map("chave_publica")
-  inscritoEm          DateTime?  @map("inscrito_em") @db.Timestamptz(3)
-  revogadoEm          DateTime?  @map("revogado_em") @db.Timestamptz(3)
-  ultimoContatoEm     DateTime?  @map("ultimo_contato_em") @db.Timestamptz(3)
-  versaoAplicada      Int        @default(0) @map("versao_aplicada")
-  versaoDoSoftware    String?    @map("versao_do_software")
-  criadoEm            DateTime   @default(now()) @map("criado_em") @db.Timestamptz(3)
+  chavePublica     String?   @map("chave_publica")
+  inscritoEm       DateTime? @map("inscrito_em") @db.Timestamptz(3)
+  revogadoEm       DateTime? @map("revogado_em") @db.Timestamptz(3)
+  ultimoContatoEm  DateTime? @map("ultimo_contato_em") @db.Timestamptz(3)
+  versaoAplicada   Int       @default(0) @map("versao_aplicada")
+  versaoDoSoftware String?   @map("versao_do_software")
+  criadoEm         DateTime  @default(now()) @map("criado_em") @db.Timestamptz(3)
 
-  condominio          Condominio @relation(fields: [condominioId], references: [id], onDelete: Restrict)
-  inscricoes          TokenDeInscricao[]
+  condominio Condominio         @relation(fields: [condominioId], references: [id], onDelete: Restrict)
+  inscricoes TokenDeInscricao[]
 
   @@index([condominioId])
   @@map("local_servers")
@@ -149,16 +175,16 @@ model ServidorLocal {
 
 /// Token de uso único para instalar um servidor local. Guardado só como hash.
 model TokenDeInscricao {
-  id              String        @id @default(uuid()) @db.Uuid
-  condominioId    String        @map("condominium_id") @db.Uuid
-  servidorLocalId String        @map("local_server_id") @db.Uuid
-  tokenHash       String        @unique @map("token_hash")
-  expiraEm        DateTime      @map("expira_em") @db.Timestamptz(3)
-  usadoEm         DateTime?     @map("usado_em") @db.Timestamptz(3)
-  criadoPor       String        @map("criado_por") @db.Uuid
-  criadoEm        DateTime      @default(now()) @map("criado_em") @db.Timestamptz(3)
+  id              String    @id @default(uuid()) @db.Uuid
+  condominioId    String    @map("condominium_id") @db.Uuid
+  servidorLocalId String    @map("local_server_id") @db.Uuid
+  tokenHash       String    @unique @map("token_hash")
+  expiraEm        DateTime  @map("expira_em") @db.Timestamptz(3)
+  usadoEm         DateTime? @map("usado_em") @db.Timestamptz(3)
+  criadoPor       String    @map("criado_por") @db.Uuid
+  criadoEm        DateTime  @default(now()) @map("criado_em") @db.Timestamptz(3)
 
-  servidorLocal   ServidorLocal @relation(fields: [servidorLocalId], references: [id], onDelete: Cascade)
+  servidorLocal ServidorLocal @relation(fields: [servidorLocalId], references: [id], onDelete: Cascade)
 
   @@index([condominioId])
   @@map("local_server_enrollments")
@@ -167,15 +193,15 @@ model TokenDeInscricao {
 /// Eventos recebidos dos servidores locais. O id vem do servidor local e é a
 /// chave de idempotência: reenviar não duplica. Somente inserção.
 model EventoRecebido {
-  id              String     @id @db.Uuid
-  condominioId    String     @map("condominium_id") @db.Uuid
-  servidorLocalId String     @map("local_server_id") @db.Uuid
+  id              String   @id @db.Uuid
+  condominioId    String   @map("condominium_id") @db.Uuid
+  servidorLocalId String   @map("local_server_id") @db.Uuid
   tipo            String
-  ocorridoEm      DateTime   @map("ocorrido_em") @db.Timestamptz(3)
-  recebidoEm      DateTime   @default(now()) @map("recebido_em") @db.Timestamptz(3)
+  ocorridoEm      DateTime @map("ocorrido_em") @db.Timestamptz(3)
+  recebidoEm      DateTime @default(now()) @map("recebido_em") @db.Timestamptz(3)
   dados           Json
 
-  condominio      Condominio @relation(fields: [condominioId], references: [id], onDelete: Restrict)
+  condominio Condominio @relation(fields: [condominioId], references: [id], onDelete: Restrict)
 
   @@index([condominioId, ocorridoEm])
   @@map("local_sync_events")
@@ -183,17 +209,17 @@ model EventoRecebido {
 
 /// Trilha de auditoria. Somente inserção (gatilho no banco).
 model RegistroDeAuditoria {
-  id            String   @id @default(uuid()) @db.Uuid
+  id           String   @id @default(uuid()) @db.Uuid
   /// Nulo para ações da plataforma.
-  condominioId  String?  @map("condominium_id") @db.Uuid
-  autorId       String?  @map("actor_id") @db.Uuid
-  acao          String
-  entidade      String?
-  entidadeId    String?  @map("entity_id")
-  antes         Json?
-  depois        Json?
-  ip            String?
-  criadoEm      DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  condominioId String?  @map("condominium_id") @db.Uuid
+  autorId      String?  @map("actor_id") @db.Uuid
+  acao         String
+  entidade     String?
+  entidadeId   String?  @map("entity_id")
+  antes        Json?
+  depois       Json?
+  ip           String?
+  criadoEm     DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
 
   @@index([condominioId, criadoEm])
   @@index([autorId, criadoEm])
@@ -243,20 +269,20 @@ enum Sentido {
 }
 
 model Unidade {
-  id            String            @id @default(uuid()) @db.Uuid
-  condominioId  String            @map("condominium_id") @db.Uuid
+  id           String            @id @default(uuid()) @db.Uuid
+  condominioId String            @map("condominium_id") @db.Uuid
   /// Bloco ou torre; vazio em condomínio de casas.
-  bloco         String            @default("")
-  numero        String
-  situacao      SituacaoDaUnidade @default(ATIVA)
-  observacoes   String?
-  criadoEm      DateTime          @default(now()) @map("criado_em") @db.Timestamptz(3)
-  atualizadoEm  DateTime          @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  bloco        String            @default("")
+  numero       String
+  situacao     SituacaoDaUnidade @default(ATIVA)
+  observacoes  String?
+  criadoEm     DateTime          @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm DateTime          @updatedAt @map("atualizado_em") @db.Timestamptz(3)
 
-  condominio    Condominio        @relation(fields: [condominioId], references: [id], onDelete: Restrict)
-  moradores     Morador[]
-  veiculos      Veiculo[]
-  liberacoes    LiberacaoDeVisitante[]
+  condominio Condominio             @relation(fields: [condominioId], references: [id], onDelete: Restrict)
+  moradores  Morador[]
+  veiculos   Veiculo[]
+  liberacoes LiberacaoDeVisitante[]
 
   @@unique([condominioId, bloco, numero])
   @@map("units")
@@ -264,17 +290,17 @@ model Unidade {
 
 /// Vínculo pessoa ↔ unidade.
 model Morador {
-  id            String            @id @default(uuid()) @db.Uuid
-  condominioId  String            @map("condominium_id") @db.Uuid
-  usuarioId     String            @map("user_id") @db.Uuid
-  unidadeId     String            @map("unit_id") @db.Uuid
-  tipo          TipoDeMorador     @default(TITULAR)
-  situacao      SituacaoDoMorador @default(ATIVO)
-  criadoEm      DateTime          @default(now()) @map("criado_em") @db.Timestamptz(3)
+  id           String            @id @default(uuid()) @db.Uuid
+  condominioId String            @map("condominium_id") @db.Uuid
+  usuarioId    String            @map("user_id") @db.Uuid
+  unidadeId    String            @map("unit_id") @db.Uuid
+  tipo         TipoDeMorador     @default(TITULAR)
+  situacao     SituacaoDoMorador @default(ATIVO)
+  criadoEm     DateTime          @default(now()) @map("criado_em") @db.Timestamptz(3)
 
-  usuario       Usuario           @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
-  unidade       Unidade           @relation(fields: [unidadeId], references: [id], onDelete: Restrict)
-  veiculos      VeiculoDoMorador[]
+  usuario  Usuario            @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  unidade  Unidade            @relation(fields: [unidadeId], references: [id], onDelete: Restrict)
+  veiculos VeiculoDoMorador[]
 
   @@unique([usuarioId, unidadeId])
   @@index([condominioId, unidadeId])
@@ -285,31 +311,31 @@ model Morador {
 /// unicidade. Unicidade de placa ATIVA/PENDENTE por condomínio: índice
 /// parcial na migração.
 model Veiculo {
-  id                  String              @id @default(uuid()) @db.Uuid
-  condominioId        String              @map("condominium_id") @db.Uuid
-  unidadeId           String              @map("unit_id") @db.Uuid
-  placaCifrada        String              @map("placa_cifrada")
-  placaHash           String              @map("placa_hash")
-  marca               String?
-  modelo              String?
-  cor                 String?
-  categoria           CategoriaDeVeiculo  @default(CARRO)
-  situacao            SituacaoDoVeiculo   @default(PENDENTE)
-  bloqueadoAte        DateTime?           @map("bloqueado_ate") @db.Timestamptz(3)
-  bloqueioPermanente  Boolean             @default(false) @map("bloqueio_permanente")
-  motivoDoBloqueio    String?             @map("motivo_do_bloqueio")
+  id                 String             @id @default(uuid()) @db.Uuid
+  condominioId       String             @map("condominium_id") @db.Uuid
+  unidadeId          String             @map("unit_id") @db.Uuid
+  placaCifrada       String             @map("placa_cifrada")
+  placaHash          String             @map("placa_hash")
+  marca              String?
+  modelo             String?
+  cor                String?
+  categoria          CategoriaDeVeiculo @default(CARRO)
+  situacao           SituacaoDoVeiculo  @default(PENDENTE)
+  bloqueadoAte       DateTime?          @map("bloqueado_ate") @db.Timestamptz(3)
+  bloqueioPermanente Boolean            @default(false) @map("bloqueio_permanente")
+  motivoDoBloqueio   String?            @map("motivo_do_bloqueio")
   /// Janelas de horário permitidas; vazio = qualquer horário.
-  horarios            Json                @default("[]")
-  observacoes         String?
-  solicitadoPor       String?             @map("solicitado_por") @db.Uuid
-  aprovadoPor         String?             @map("aprovado_por") @db.Uuid
-  aprovadoEm          DateTime?           @map("aprovado_em") @db.Timestamptz(3)
-  criadoEm            DateTime            @default(now()) @map("criado_em") @db.Timestamptz(3)
-  atualizadoEm        DateTime            @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  horarios           Json               @default("[]")
+  observacoes        String?
+  solicitadoPor      String?            @map("solicitado_por") @db.Uuid
+  aprovadoPor        String?            @map("aprovado_por") @db.Uuid
+  aprovadoEm         DateTime?          @map("aprovado_em") @db.Timestamptz(3)
+  criadoEm           DateTime           @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm       DateTime           @updatedAt @map("atualizado_em") @db.Timestamptz(3)
 
-  unidade             Unidade             @relation(fields: [unidadeId], references: [id], onDelete: Restrict)
-  moradores           VeiculoDoMorador[]
-  avisos              AvisoDeVeiculo[]
+  unidade   Unidade            @relation(fields: [unidadeId], references: [id], onDelete: Restrict)
+  moradores VeiculoDoMorador[]
+  avisos    AvisoDeVeiculo[]
 
   @@index([condominioId, placaHash])
   @@index([unidadeId])
@@ -318,12 +344,12 @@ model Veiculo {
 
 /// Moradores (da mesma unidade) autorizados a usar o veículo.
 model VeiculoDoMorador {
-  veiculoId     String   @map("vehicle_id") @db.Uuid
-  moradorId     String   @map("resident_id") @db.Uuid
-  condominioId  String   @map("condominium_id") @db.Uuid
+  veiculoId    String @map("vehicle_id") @db.Uuid
+  moradorId    String @map("resident_id") @db.Uuid
+  condominioId String @map("condominium_id") @db.Uuid
 
-  veiculo       Veiculo  @relation(fields: [veiculoId], references: [id], onDelete: Cascade)
-  morador       Morador  @relation(fields: [moradorId], references: [id], onDelete: Cascade)
+  veiculo Veiculo @relation(fields: [veiculoId], references: [id], onDelete: Cascade)
+  morador Morador @relation(fields: [moradorId], references: [id], onDelete: Cascade)
 
   @@id([veiculoId, moradorId])
   @@map("vehicle_residents")
@@ -331,11 +357,11 @@ model VeiculoDoMorador {
 
 /// "Avise quando o carro X entrar ou sair."
 model AvisoDeVeiculo {
-  veiculoId     String   @map("vehicle_id") @db.Uuid
-  usuarioId     String   @map("user_id") @db.Uuid
-  condominioId  String   @map("condominium_id") @db.Uuid
+  veiculoId    String @map("vehicle_id") @db.Uuid
+  usuarioId    String @map("user_id") @db.Uuid
+  condominioId String @map("condominium_id") @db.Uuid
 
-  veiculo       Veiculo  @relation(fields: [veiculoId], references: [id], onDelete: Cascade)
+  veiculo Veiculo @relation(fields: [veiculoId], references: [id], onDelete: Cascade)
 
   @@id([veiculoId, usuarioId])
   @@map("vehicle_alerts")
@@ -344,30 +370,30 @@ model AvisoDeVeiculo {
 /// Visitante com prazo. Os dados do visitante são anonimizados 30 dias após
 /// o fim (retenção aprovada na Fase 1).
 model LiberacaoDeVisitante {
-  id                String              @id @default(uuid()) @db.Uuid
-  condominioId      String              @map("condominium_id") @db.Uuid
-  unidadeId         String              @map("unit_id") @db.Uuid
-  criadoPor         String              @map("criado_por") @db.Uuid
-  nomeCifrado       String?             @map("nome_cifrado")
-  placaCifrada      String?             @map("placa_cifrada")
-  placaHash         String?             @map("placa_hash")
-  cor               String?
-  marca             String?
-  modelo            String?
-  categoria         CategoriaDeVeiculo  @default(CARRO)
-  de                DateTime            @db.Timestamptz(3)
-  ate               DateTime            @db.Timestamptz(3)
-  canceladaEm       DateTime?           @map("cancelada_em") @db.Timestamptz(3)
-  canceladaPor      String?             @map("cancelada_por") @db.Uuid
-  avisarMorador     Boolean             @default(true) @map("avisar_morador")
+  id             String             @id @default(uuid()) @db.Uuid
+  condominioId   String             @map("condominium_id") @db.Uuid
+  unidadeId      String             @map("unit_id") @db.Uuid
+  criadoPor      String             @map("criado_por") @db.Uuid
+  nomeCifrado    String?            @map("nome_cifrado")
+  placaCifrada   String?            @map("placa_cifrada")
+  placaHash      String?            @map("placa_hash")
+  cor            String?
+  marca          String?
+  modelo         String?
+  categoria      CategoriaDeVeiculo @default(CARRO)
+  de             DateTime           @db.Timestamptz(3)
+  ate            DateTime           @db.Timestamptz(3)
+  canceladaEm    DateTime?          @map("cancelada_em") @db.Timestamptz(3)
+  canceladaPor   String?            @map("cancelada_por") @db.Uuid
+  avisarMorador  Boolean            @default(true) @map("avisar_morador")
   /// Versão do pacote que primeiro trouxe esta liberação; a portaria a tem
   /// quando um servidor local confirma essa versão.
-  versaoDoPacote    Int                 @map("versao_do_pacote")
-  entregueEm        DateTime?           @map("entregue_em") @db.Timestamptz(3)
-  anonimizadaEm     DateTime?           @map("anonimizada_em") @db.Timestamptz(3)
-  criadoEm          DateTime            @default(now()) @map("criado_em") @db.Timestamptz(3)
+  versaoDoPacote Int                @map("versao_do_pacote")
+  entregueEm     DateTime?          @map("entregue_em") @db.Timestamptz(3)
+  anonimizadaEm  DateTime?          @map("anonimizada_em") @db.Timestamptz(3)
+  criadoEm       DateTime           @default(now()) @map("criado_em") @db.Timestamptz(3)
 
-  unidade           Unidade             @relation(fields: [unidadeId], references: [id], onDelete: Restrict)
+  unidade Unidade @relation(fields: [unidadeId], references: [id], onDelete: Restrict)
 
   @@index([condominioId, ate])
   @@index([condominioId, placaHash])
@@ -377,16 +403,16 @@ model LiberacaoDeVisitante {
 
 /// "Chamei uma emergência": durante a janela, veículo de emergência entra.
 model Emergencia {
-  id            String    @id @default(uuid()) @db.Uuid
-  condominioId  String    @map("condominium_id") @db.Uuid
-  unidadeId     String?   @map("unit_id") @db.Uuid
-  acionadaPor   String    @map("acionada_por") @db.Uuid
-  tipo          String    @default("GERAL")
-  de            DateTime  @default(now()) @db.Timestamptz(3)
-  ate           DateTime  @db.Timestamptz(3)
-  encerradaEm   DateTime? @map("encerrada_em") @db.Timestamptz(3)
-  encerradaPor  String?   @map("encerrada_por") @db.Uuid
-  observacao    String?
+  id           String    @id @default(uuid()) @db.Uuid
+  condominioId String    @map("condominium_id") @db.Uuid
+  unidadeId    String?   @map("unit_id") @db.Uuid
+  acionadaPor  String    @map("acionada_por") @db.Uuid
+  tipo         String    @default("GERAL")
+  de           DateTime  @default(now()) @db.Timestamptz(3)
+  ate          DateTime  @db.Timestamptz(3)
+  encerradaEm  DateTime? @map("encerrada_em") @db.Timestamptz(3)
+  encerradaPor String?   @map("encerrada_por") @db.Uuid
+  observacao   String?
 
   @@index([condominioId, ate])
   @@index([unidadeId, de])
@@ -394,16 +420,16 @@ model Emergencia {
 }
 
 model Portao {
-  id            String     @id @default(uuid()) @db.Uuid
-  condominioId  String     @map("condominium_id") @db.Uuid
-  nome          String
-  sentido       Sentido
-  ativo         Boolean    @default(true)
+  id           String   @id @default(uuid()) @db.Uuid
+  condominioId String   @map("condominium_id") @db.Uuid
+  nome         String
+  sentido      Sentido
+  ativo        Boolean  @default(true)
   /// A central abre sozinha pelo laço (saída livre): o software só registra.
-  abrePeloLaco  Boolean    @default(false) @map("abre_pelo_laco")
-  criadoEm      DateTime   @default(now()) @map("criado_em") @db.Timestamptz(3)
+  abrePeloLaco Boolean  @default(false) @map("abre_pelo_laco")
+  criadoEm     DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
 
-  condominio    Condominio @relation(fields: [condominioId], references: [id], onDelete: Restrict)
+  condominio Condominio @relation(fields: [condominioId], references: [id], onDelete: Restrict)
 
   @@map("gates")
 }
@@ -440,16 +466,16 @@ model EventoDeAcesso {
 
 /// Caixa de avisos dentro do sistema. (Push e e-mail chegam na Fase 6.)
 model Notificacao {
-  id            String    @id @default(uuid()) @db.Uuid
-  condominioId  String    @map("condominium_id") @db.Uuid
-  usuarioId     String    @map("user_id") @db.Uuid
-  tipo          String
-  prioridade    String    @default("NORMAL")
-  titulo        String
-  corpo         String
-  dados         Json      @default("{}")
-  criadaEm      DateTime  @default(now()) @map("criada_em") @db.Timestamptz(3)
-  lidaEm        DateTime? @map("lida_em") @db.Timestamptz(3)
+  id           String    @id @default(uuid()) @db.Uuid
+  condominioId String    @map("condominium_id") @db.Uuid
+  usuarioId    String    @map("user_id") @db.Uuid
+  tipo         String
+  prioridade   String    @default("NORMAL")
+  titulo       String
+  corpo        String
+  dados        Json      @default("{}")
+  criadaEm     DateTime  @default(now()) @map("criada_em") @db.Timestamptz(3)
+  lidaEm       DateTime? @map("lida_em") @db.Timestamptz(3)
 
   @@index([usuarioId, criadaEm])
   @@index([condominioId, criadaEm])

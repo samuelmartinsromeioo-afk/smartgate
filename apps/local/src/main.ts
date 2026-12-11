@@ -12,6 +12,9 @@ import { Contingencia, registrarPartida } from './contingencia.js';
 import { inscrever } from './inscrever.js';
 import { MotorRemoto } from './motor-remoto.js';
 import { PORTAO_UNICO, Portoes } from './portao.js';
+import { Portaria } from './portaria.js';
+import { FilaDaPortaria } from './portaria-fila.js';
+import { SessoesDaPortaria } from './portaria-sessoes.js';
 import { lerPortoes, montarPortoes } from './portoes.js';
 import { Reconhecimento, configuracaoDoPacote } from './reconhecimento.js';
 import { Receptor } from './receptor.js';
@@ -42,6 +45,8 @@ import { leituraDosArgumentos } from './simulador.js';
  *   RECONHECIMENTO_URL   serviço da segunda leitura (sem ela, tudo vira dúvida)
  *   RECONHECIMENTO_TOKEN segredo do serviço de segunda leitura, quando ele exigir
  *   PERMITIR_CONTROLADORA_NAO_VERIFICADA=1  deixa subir driver não testado em bancada
+ *   PORTA_DA_PORTARIA    porta da tela da portaria na rede local (padrão 8081)
+ *   SITE_DA_PORTARIA     pasta com o site da portaria (o dist do app web)
  */
 function argumento(nome: string): string | undefined {
   const i = process.argv.indexOf(`--${nome}`);
@@ -208,11 +213,19 @@ async function principal(): Promise<void> {
     await registrarPartida(prisma, agente, VERSAO_DO_SOFTWARE);
     agente.iniciar();
     const cadastros = await pacoteVigente(prisma);
+    // O pacote muda com o tempo; quem lê isto quer sempre o de agora.
+    let cadastrosVigentes = cadastros;
 
     // --- portões ------------------------------------------------------------
     const { montados, recusados } = montarPortoes(lerPortoes());
     for (const r of recusados) console.log(`[portão] ${r.nome} NÃO subiu: ${r.motivo}`);
-    const portoes = montados.length === 0 ? null : new Portoes(agente);
+    const portoes =
+      montados.length === 0
+        ? null
+        : new Portoes(agente, {
+            // A tela da portaria acompanha o portão ao vivo por aqui.
+            aoOcorrer: (oc, p) => portaria.avisar('portao', { portao: p.nome, codigo: oc.codigo, estado: oc.estado, mensagem: oc.mensagem }),
+          });
     if (portoes != null) {
       for (const p of montados) {
         portoes.ligar({ portaoId: p.portaoId, nome: p.nome, driver: p.driver, contexto: p.contexto, intervaloDaLeituraMs: p.intervaloDaLeituraMs });
@@ -220,9 +233,37 @@ async function principal(): Promise<void> {
       }
       portoes.aplicarCadastros(cadastros);
       portoes.aplicarBloqueios(await contingencia.bloqueiosDePortao());
-      portoes.iniciar();
     } else {
       console.log('[portão] nenhuma controladora em dados-locais/portoes.json: o portão continua manual');
+    }
+
+    // --- tela da portaria ----------------------------------------------------
+    // Ela precisa funcionar sem internet, então mora aqui: quem pode entrar
+    // vem no pacote assinado, e o portão está do lado.
+    const sessoes = new SessoesDaPortaria();
+    sessoes.aplicarUsuarios(cadastros?.usuariosDaPortaria ?? []);
+    const fila = new FilaDaPortaria({
+      prazoMs: cadastros?.configuracao.portao.prazoDaPortariaMs ?? 120_000,
+      aoMudar: (motivo) => portaria.avisar('fila', { motivo }),
+    });
+    const portaria: Portaria = new Portaria({
+      porta: Number(process.env.PORTA_DA_PORTARIA ?? '8081'),
+      sessoes,
+      fila,
+      portoes,
+      contingencia,
+      agente,
+      cadastros: () => cadastrosVigentes,
+      ultimaSincronizacao: async () =>
+        (await prisma.identidade.findUniqueOrThrow({ where: { id: 1 } })).ultimaSincronizacaoEm,
+      site: process.env.SITE_DA_PORTARIA ?? null,
+    });
+    await portaria.iniciar();
+    // Só agora o laço dos portões começa: assim nenhuma ocorrência acontece
+    // antes de haver tela para mostrá-la.
+    portoes?.iniciar();
+    if (sessoes.quantidade === 0) {
+      console.log('[portaria] ninguém tem senha de portaria ainda: defina no painel do condomínio');
     }
 
     // --- câmeras e reconhecimento -------------------------------------------
@@ -242,9 +283,13 @@ async function principal(): Promise<void> {
               portaoApto: (id) => portoes.aptoPara(id),
               aoCapturar: (id) => portoes.informarCaptura(id),
               aoAvaliar: (id) => portoes.informarAvaliacao(id),
-              aoDecidir: (p) => portoes.aoDecidir(p),
             }
           : {}),
+        aoDecidir: (p) => {
+          portoes?.aoDecidir(p);
+          // Dúvida vai para a fila da portaria; o resto só avisa a tela.
+          if (fila.receber(p) == null) portaria.avisar('passagem', { placa: p.placa, acao: p.acao });
+        },
       });
       reconhecimento.iniciar();
       receptor = new Receptor(reconhecimento, {
@@ -260,8 +305,12 @@ async function principal(): Promise<void> {
     const atualizar = setInterval(() => {
       void (async () => {
         const novo = await pacoteVigente(prisma);
+        cadastrosVigentes = novo;
         reconhecimento?.aplicarConfiguracao(configuracaoDoPacote(novo));
         portoes?.aplicarCadastros(novo);
+        // Senha trocada ou acesso revogado na nuvem derruba a sessão aqui.
+        sessoes.aplicarUsuarios(novo?.usuariosDaPortaria ?? []);
+        fila.vencer();
         await relogio.marcar();
       })();
     }, 30_000);
@@ -275,6 +324,7 @@ async function principal(): Promise<void> {
       void (async () => {
         await receptor?.parar();
         await reconhecimento?.parar();
+        await portaria.parar();
         await portoes?.parar();
         await prisma.$disconnect();
         process.exit(0);
