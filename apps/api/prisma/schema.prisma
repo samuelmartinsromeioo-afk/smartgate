@@ -399,6 +399,8 @@ model Portao {
   nome          String
   sentido       Sentido
   ativo         Boolean    @default(true)
+  /// A central abre sozinha pelo laço (saída livre): o software só registra.
+  abrePeloLaco  Boolean    @default(false) @map("abre_pelo_laco")
   criadoEm      DateTime   @default(now()) @map("criado_em") @db.Timestamptz(3)
 
   condominio    Condominio @relation(fields: [condominioId], references: [id], onDelete: Restrict)

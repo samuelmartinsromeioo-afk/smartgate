@@ -3,3 +3,8 @@ export * from './camera/generico.js';
 export * from './camera/hikvision.js';
 export * from './camera/registro.js';
 export * from './motor/contrato.js';
+export * from './controladora/tipos.js';
+export * from './controladora/simulada.js';
+export * from './controladora/rele-http.js';
+export * from './controladora/controlid.js';
+export * from './controladora/registro.js';

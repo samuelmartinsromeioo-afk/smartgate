@@ -1,0 +1,11 @@
+# Serviço de segunda leitura do SmartGate.
+#
+# fast-alpr (MIT) junta dois modelos ONNX, os dois do mesmo autor e também MIT:
+#   open-image-models  detector de placa (YOLOv9)
+#   fast-plate-ocr     leitura dos caracteres
+# O extra [onnx] traz o onnxruntime de CPU. Em máquina com GPU, trocar por
+# fast-alpr[onnx-gpu] (mesma licença).
+#
+# Os PESOS dos modelos não estão aqui: são baixados na primeira execução, para
+# o cache do fast-alpr, e ficam fora do git.
+fast-alpr[onnx]==0.4.0

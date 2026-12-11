@@ -11,7 +11,7 @@ import {
   mensagemDaNuvemSchema,
   verificar,
 } from '@sg/protocolo';
-import { normalizarPlaca } from '@sg/regras';
+import { normalizarPlaca, type OrdemLocalDaPlaca } from '@sg/regras';
 import { WebSocket } from 'ws';
 
 import type { PrismaClient } from '../gerado/prisma/index.js';
@@ -24,6 +24,18 @@ export interface OpcoesDoAgente {
   readonly intervaloDoOutboxMs?: number;
   readonly prazoDaConfirmacaoMs?: number;
   readonly log?: (msg: string) => void;
+  /**
+   * Contingência (Fase 5): ordens dadas por pessoa no servidor local e
+   * confiança no relógio. Opcional de propósito — sem ela o agente decide
+   * exatamente como na Fase 3.
+   */
+  readonly contingencia?: ContextoDeContingencia;
+}
+
+/** O que a decisão precisa saber da contingência local. */
+export interface ContextoDeContingencia {
+  ordemLocal(placa: string | null, agora: Date): Promise<OrdemLocalDaPlaca | null>;
+  relogioConfiavel(ultimaSincronizacaoEm: Date | null): Promise<boolean>;
 }
 
 type Identidade = NonNullable<Awaited<ReturnType<PrismaClient['identidade']['findUnique']>>>;
@@ -123,7 +135,10 @@ export class Agente {
   /**
    * Uma passagem pelo portão: decide com o último pacote aplicado, atualiza o
    * estado da placa e põe o evento na fila. Funciona sem internet.
-   * (O comando físico ao portão entra na Fase 5.)
+   *
+   * O comando físico ao portão NÃO sai daqui: quem decide é esta função, e
+   * quem comanda é o ouvinte `aoDecidir` do reconhecimento (Fase 5). Assim a
+   * decisão continua testável sem equipamento nenhum.
    */
   async processarLeitura(leitura: LeituraDoPortao, agora = new Date()): Promise<ResultadoDoDecisor & { eventoId: string }> {
     const [pacote, identidade] = await Promise.all([
@@ -132,9 +147,11 @@ export class Agente {
     ]);
     const lidaCanonica = normalizarPlaca(leitura.camera?.placa ?? '');
     const placa = lidaCanonica.valida ? lidaCanonica.canonica : null;
-    const [estadoDaPlaca, visitantesDentro] = await Promise.all([
+    const [estadoDaPlaca, visitantesDentro, ordemLocal, relogioConfiavel] = await Promise.all([
       placa ? this.prisma.estadoDaPlaca.findUnique({ where: { placa } }) : null,
       this.prisma.estadoDaPlaca.count({ where: { tipo: 'VISITANTE', ultimoSentido: 'ENTRADA' } }),
+      this.opcoes.contingencia?.ordemLocal(placa, agora) ?? null,
+      this.opcoes.contingencia?.relogioConfiavel(identidade.ultimaSincronizacaoEm) ?? true,
     ]);
     const r = decidirComPacote(
       pacote ? { versao: pacote.versao, cadastros: pacote.cadastros as unknown as Cadastros } : null,
@@ -143,6 +160,8 @@ export class Agente {
         ultimoSentidoDaPlaca: (estadoDaPlaca?.ultimoSentido as 'ENTRADA' | 'SAIDA' | undefined) ?? null,
         visitantesDentro,
         ultimaSincronizacaoEm: identidade.ultimaSincronizacaoEm,
+        ordemLocal,
+        relogioConfiavel,
       },
       agora,
     );

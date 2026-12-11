@@ -1,3 +1,4 @@
+import { LIMITES_DO_PORTAO_PADRAO } from '@sg/portao';
 import { configuracaoLocalSchema } from '@sg/protocolo';
 import { RECONHECIMENTO_PADRAO } from '@sg/reconhecimento';
 import { z } from 'zod';
@@ -30,6 +31,9 @@ export const CONFIGURACAO_PADRAO: ConfiguracaoDoCondominio = {
   // Ponto de partida do reconhecimento; os números finais vêm da medição no
   // local (docs/01 §3). O pacote @sg/reconhecimento é a fonte única deles.
   reconhecimento: RECONHECIMENTO_PADRAO,
+  // Idem para o portão: o pacote @sg/portao é a fonte única dos limites, e o
+  // teto do pulso ainda é aplicado no código, por cima desta configuração.
+  portao: LIMITES_DO_PORTAO_PADRAO,
   prazoMaximoDeVisitanteDias: 30,
   visitantesSimultaneosPorUnidade: 3,
   aprovacaoDeVeiculo: 'GESTAO',

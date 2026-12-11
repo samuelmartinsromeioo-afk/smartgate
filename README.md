@@ -2,7 +2,9 @@
 
 Plataforma de controle de acesso veicular para condomínios (leitura de placa, visitantes com prazo, portaria em tempo real, emergência e operação local sem internet).
 
-Estado: **Fase 4 (reconhecimento) entregue.** Fases 0 a 3 concluídas. Detalhes da Fase 4 em [docs/07-fase4-reconhecimento.md](docs/07-fase4-reconhecimento.md).
+Estado: **Fase 5 (automação e contingência) entregue.** Fases 0 a 4 concluídas. Detalhes da Fase 5 em [docs/08-fase5-automacao.md](docs/08-fase5-automacao.md).
+
+O que ainda depende de hardware está listado em [docs/08 §8](docs/08-fase5-automacao.md#8-o-que-não-está-entregue-depende-do-mundo-físico): o teste de bancada com a controladora comprada e a medição do reconhecimento com a câmera no local.
 
 ## O que existe
 
@@ -11,9 +13,11 @@ Estado: **Fase 4 (reconhecimento) entregue.** Fases 0 a 3 concluídas. Detalhes 
 | Regras de acesso | `packages/regras` | Decide abrir / negar / chamar a portaria; função pura testada caso a caso; placas antigas e Mercosul, sem "corrigir" caractere ambíguo |
 | Protocolo | `packages/protocolo` | Mensagens nuvem ↔ condomínio e assinaturas Ed25519 |
 | Reconhecimento | `packages/reconhecimento` | Quadros da câmera → uma passagem: qualidade da captura, consenso entre quadros, confiança em três faixas, carona, placa em dois portões e tentativas repetidas; nenhuma mensagem carrega placa |
-| Drivers | `packages/drivers` | Tradução do evento de cada fabricante (contrato próprio e Hikvision ANPR) e contrato da segunda leitura |
+| Portão | `packages/portao` | Máquina de estados do portão e as treze verificações locais antes de qualquer comando; o estado é calculado a partir dos sensores, nunca da expectativa do software |
+| Drivers | `packages/drivers` | Tradução do evento de cada fabricante de câmera (contrato próprio e Hikvision ANPR), contrato da segunda leitura e controladoras de portão (relé HTTP, Control iD e um portão simulado com física) |
 | API da nuvem | `apps/api` | Login com MFA obrigatório para gestão, sessões com detecção de roubo de token, isolamento entre condomínios no próprio banco (RLS), auditoria imutável, cadastro e revogação de servidores locais, canal de sincronização |
-| Servidor local | `apps/local` | Instalação por token de uso único, só aplica pacote assinado pela nuvem, fila de eventos (outbox) que entrega cada evento exatamente uma vez, receptor HTTP das câmeras e simulador de cenários |
+| Servidor local | `apps/local` | Instalação por token de uso único, só aplica pacote assinado pela nuvem, fila de eventos (outbox) que entrega cada evento exatamente uma vez, receptor HTTP das câmeras, comando do portão, ordens dadas na portaria sem internet, relógio conferido e simuladores de cenário e de bancada |
+| Segunda leitura | `servicos/reconhecimento` | Serviço Python separado (fast-alpr + ONNX, tudo MIT) que dá a segunda opinião sobre a placa; se cair, o condomínio segue e a passagem vira dúvida |
 
 ## Como rodar (desenvolvimento)
 
@@ -38,6 +42,28 @@ Ligar as câmeras: descreva-as em `dados-locais/cameras.json` e defina `CAMERAS_
 node --env-file=.env apps/local/dist/main.js simular-cenario apps/local/cenarios/noite-chuva.json
 ```
 
+Ligar os portões: descreva a fiação em `dados-locais/portoes.json` (driver,
+endereço, saída de relé, qual entrada é qual sensor); os segredos das
+controladoras ficam em variáveis de ambiente, nomeadas no próprio arquivo. Sem
+hardware, rode o roteiro de bancada — 41 passos com relógio simulado, sem banco
+de dados:
+
+```bash
+node apps/local/dist/main.js simular-portao
+```
+
+Subir a segunda leitura de verdade (ver [servicos/reconhecimento/README.md](servicos/reconhecimento/README.md)):
+
+```bash
+cd servicos/reconhecimento
+python -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
+RECONHECIMENTO_TOKEN="o mesmo do .env" .venv/bin/python servico.py   # baixa ~11 MB de modelos na 1ª vez
+```
+
+Com a internet fora, síndico e porteiro operam pelo próprio servidor local
+(`bloquear-placa`, `liberar-placa`, `bloquear-portao`, `registrar-manual`); toda
+ordem tem prazo, quem mandou e por quê, e vira evento para a nuvem depois.
+
 **Antes de produção:** separar o papel do banco que roda as migrações (dono das tabelas) do papel que a API usa (sem poder de `ALTER TABLE`), para que nem uma injeção de SQL consiga desligar o RLS.
 
 ## Documentos
@@ -52,3 +78,4 @@ node --env-file=.env apps/local/dist/main.js simular-cenario apps/local/cenarios
 | [docs/05-mvp-e-perguntas.md](docs/05-mvp-e-perguntas.md) | MVP, cronograma, próximas tarefas e perguntas |
 | [docs/06-fase3-backend.md](docs/06-fase3-backend.md) | Fase 3: permissões, fluxos, servidor do condomínio, simulador, LGPD |
 | [docs/07-fase4-reconhecimento.md](docs/07-fase4-reconhecimento.md) | Fase 4: captura, leitura da placa, confiança, cor, fraude, drivers de câmera e cenários |
+| [docs/08-fase5-automacao.md](docs/08-fase5-automacao.md) | Fase 5: máquina de estados do portão, verificações locais, drivers de controladora, contingência, relógio, bancada e o serviço de segunda leitura |

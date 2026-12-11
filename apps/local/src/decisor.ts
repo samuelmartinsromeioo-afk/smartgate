@@ -4,6 +4,7 @@ import {
   type Decisao,
   type Leitura,
   type Motivo,
+  type OrdemLocalDaPlaca,
   type Sentido,
   decidirAcesso,
   horaLocal,
@@ -39,6 +40,13 @@ export interface EstadoLocal {
   readonly visitantesDentro: number;
   /** Último contato confirmado com a nuvem (null = nunca). */
   readonly ultimaSincronizacaoEm: Date | null;
+  /**
+   * Ordem dada por pessoa no próprio servidor local para esta placa (Fase 5):
+   * bloqueio ou liberação feitos na portaria, com a internet fora.
+   */
+  readonly ordemLocal?: OrdemLocalDaPlaca | null;
+  /** O relógio da máquina ainda merece confiança para conferir prazo? */
+  readonly relogioConfiavel?: boolean;
 }
 
 export interface ResultadoDoDecisor {
@@ -106,6 +114,8 @@ export function decidirComPacote(
       cor: l.cor,
       categoria: l.categoria,
     })),
+    ...(estado.ordemLocal != null ? { ordemLocal: estado.ordemLocal } : {}),
+    ...(estado.relogioConfiavel != null ? { relogioConfiavel: estado.relogioConfiavel } : {}),
     ultimoSentido: estado.ultimoSentidoDaPlaca,
     visitantesDentro: estado.visitantesDentro,
     configuracao: {

@@ -31,8 +31,16 @@ export interface OpcoesDoReconhecimento {
   /** De quanto em quanto tempo olhar se alguma passagem já pode fechar. */
   readonly intervaloDoTiqueMs?: number;
   readonly log?: (msg: string) => void;
-  /** Estado do portão (Fase 5). Até lá, o portão é considerado apto. */
+  /** Estado do portão (Fase 5): controladora muda ou portão em falha = não apto. */
   readonly portaoApto?: (portaoId: string | null) => boolean;
+  /**
+   * Avisado quando um quadro é aceito e quando a decisão vai ser tomada. É o
+   * que faz a máquina de estados do portão (Fase 5) andar pelas fases
+   * VEICULO_DETECTADO → PLACA_EM_PROCESSAMENTO → AGUARDANDO_AUTORIZACAO sem o
+   * reconhecimento precisar conhecer o portão. Erro aqui nunca para a decisão.
+   */
+  readonly aoCapturar?: (portaoId: string | null) => void;
+  readonly aoAvaliar?: (portaoId: string | null) => void;
   /**
    * Avisado a cada passagem decidida. É por aqui que a Fase 5 vai comandar o
    * portão e a tela da portaria vai mostrar o caso ao porteiro. Erro no
@@ -120,9 +128,19 @@ export class Reconhecimento {
         agora,
       );
     }
+    if (r.aceito) this.avisar(() => this.opcoes.aoCapturar?.(quadro.portaoId), 'aoCapturar');
     const processadas: Processada[] = [];
     for (const p of r.passagens) processadas.push(await this.processar(p, agora));
     return processadas;
+  }
+
+  /** Ouvinte é quem está olhando: se ele falhar, a passagem segue. */
+  private avisar(chamar: () => void, qual: string): void {
+    try {
+      chamar();
+    } catch (e: unknown) {
+      this.log(`ouvinte ${qual} falhou (a passagem segue): ${String(e)}`);
+    }
   }
 
   /** Chamado pelo timer: fecha passagem por silêncio ou duração. */
@@ -153,6 +171,7 @@ export class Reconhecimento {
     const alertas: Motivo[] = [...p.observacoes, ...this.vigia.avaliar(p, agora)];
 
     // 3. Decisão, com o último pacote aplicado.
+    this.avisar(() => this.opcoes.aoAvaliar?.(p.portaoId), 'aoAvaliar');
     const leitura = montarLeitura(p, segunda?.leitura ?? null, alertas, this.opcoes.portaoApto?.(p.portaoId) ?? true);
     const r = await this.agente.processarLeitura(leitura, agora);
 
@@ -167,11 +186,7 @@ export class Reconhecimento {
       placa: r.decisao.placa,
       eventoId: r.eventoId,
     };
-    try {
-      this.opcoes.aoDecidir?.(processada);
-    } catch (e: unknown) {
-      this.log(`ouvinte da decisão falhou (a decisão valeu de todo jeito): ${String(e)}`);
-    }
+    this.avisar(() => this.opcoes.aoDecidir?.(processada), 'da decisão');
     return processada;
   }
 }

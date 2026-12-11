@@ -18,7 +18,15 @@ const alterarUnidadeSchema = z.object({
   situacao: z.enum(['ATIVA', 'INATIVA']).optional(),
   observacoes: z.string().trim().max(500).nullable().optional(),
 });
-const portaoSchema = z.object({ nome: z.string().trim().min(2).max(60), sentido: z.enum(['ENTRADA', 'SAIDA']) });
+const portaoSchema = z.object({
+  nome: z.string().trim().min(2).max(60),
+  sentido: z.enum(['ENTRADA', 'SAIDA']),
+  /**
+   * A central abre sozinha pelo laço (saída livre). Nestes portões o software
+   * NÃO comanda: ele só registra a passagem (Fase 5).
+   */
+  abrePeloLaco: z.boolean().default(false),
+});
 
 const Id = new ParseUUIDPipe();
 
@@ -123,7 +131,7 @@ export class GestaoController {
     const d = validar(portaoSchema, corpo);
     return this.cond.alterarCadastros(cid, u, async (tx, p, versaoNova) => {
       exigirGestao(p);
-      const g = await tx.portao.create({ data: { condominioId: cid, nome: d.nome, sentido: d.sentido } });
+      const g = await tx.portao.create({ data: { condominioId: cid, nome: d.nome, sentido: d.sentido, abrePeloLaco: d.abrePeloLaco } });
       await versaoNova();
       await auditar(tx, { acao: 'PORTAO_CRIADO', condominioId: cid, autorId: u.id, entidade: 'portao', entidadeId: g.id, depois: d, ip: req.ip ?? null });
       return g;

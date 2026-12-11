@@ -81,6 +81,23 @@ export const configuracaoLocalSchema = z.object({
     janelaDeTentativasMs: z.number().int().min(10_000).max(3_600_000),
     verificacaoReforcadaMs: z.number().int().min(0).max(86_400_000),
   }),
+  /**
+   * Limites do portão (Fase 5). São POLÍTICA, e por isso vêm da nuvem: a
+   * fiação (driver, IP, saída de relé, qual entrada é qual sensor) é
+   * instalação, e fica só no servidor local, em `dados-locais/portoes.json`.
+   */
+  portao: z.object({
+    /** Teto absoluto no código é 2 s: o relé nunca fica acionado. */
+    duracaoDoPulsoMs: z.number().int().min(100).max(2_000),
+    intervaloMinimoEntrePulsosMs: z.number().int().min(0).max(60_000),
+    pulsosMaximosPorMinuto: z.number().int().min(1).max(60),
+    validadeDoPedidoMs: z.number().int().min(1_000).max(120_000),
+    prazoDaConfirmacaoMs: z.number().int().min(500).max(60_000),
+    prazoDaPortariaMs: z.number().int().min(10_000).max(1_800_000),
+    prazoDaFaseMs: z.number().int().min(1_000).max(300_000),
+    tempoMaximoAbertoMs: z.number().int().min(5_000).max(1_800_000),
+    tempoMaximoDeTransitoMs: z.number().int().min(1_000).max(300_000),
+  }),
 });
 export type ConfiguracaoLocal = z.infer<typeof configuracaoLocalSchema>;
 
@@ -127,7 +144,16 @@ export const emergenciaDoPacoteSchema = z.object({
   ate: instante,
 });
 
-export const portaoDoPacoteSchema = z.object({ id: uuid, nome: z.string(), sentido: z.enum(['ENTRADA', 'SAIDA']) });
+export const portaoDoPacoteSchema = z.object({
+  id: uuid,
+  nome: z.string(),
+  sentido: z.enum(['ENTRADA', 'SAIDA']),
+  /**
+   * A central abre sozinha pelo laço (saída livre). Nestes portões o software
+   * NÃO comanda: ele só registra a passagem.
+   */
+  abrePeloLaco: z.boolean(),
+});
 
 export const cadastrosSchema = z.object({
   condominio: z.object({ id: uuid, nome: z.string(), fuso: z.string() }),
@@ -181,6 +207,70 @@ export const dadosDeReconhecimentoSchema = z.object({
   quadros: z.number().int().min(0).max(1_000).nullish(),
 });
 export type DadosDeReconhecimento = z.infer<typeof dadosDeReconhecimentoSchema>;
+
+/**
+ * Conteúdo (`dados`) de um evento `estado_do_portao` (Fase 5): o que a
+ * máquina de estados do portão viu. Vai inteiro para o evento bruto e, quando
+ * é alerta, vira aviso para a gestão. Mensagem NUNCA contém placa.
+ */
+export const dadosDeEstadoDoPortaoSchema = z.object({
+  portaoId: uuid.nullable(),
+  codigo: z.string().max(60),
+  mensagem: z.string().max(300),
+  estado: z.string().max(40),
+  estadoAnterior: z.string().max(40),
+  gravidade: z.enum(['INFO', 'AVISO', 'ALERTA']),
+  /** Id do pedido de abertura, quando a ocorrência veio de um. */
+  pedidoId: z.string().max(60).nullish(),
+  origem: z.enum(['DECISAO', 'PORTARIA', 'MANUAL', 'EMERGENCIA']).nullish(),
+  /** Quem operou, quando foi pessoa. Identificação interna, não nome. */
+  quem: z.string().max(80).nullish(),
+});
+export type DadosDeEstadoDoPortao = z.infer<typeof dadosDeEstadoDoPortaoSchema>;
+
+export const ACOES_MANUAIS = [
+  'ABRIR_PORTAO',
+  'BLOQUEAR_PORTAO',
+  'LIBERAR_PORTAO',
+  'LIMPAR_FALHA',
+  'BLOQUEAR_PLACA',
+  'LIBERAR_PLACA',
+] as const;
+
+/**
+ * Conteúdo (`dados`) de um evento `operacao_manual` (Fase 5): alguém com
+ * autorização mandou algo direto no servidor local — abrir o portão, bloquear
+ * ou liberar uma placa enquanto a internet está fora. Sempre com quem e por quê.
+ */
+export const dadosDeOperacaoManualSchema = z.object({
+  acao: z.enum(ACOES_MANUAIS),
+  portaoId: uuid.nullish(),
+  /** Identificação de quem operou (usuário do painel ou da portaria). */
+  quem: z.string().max(80),
+  motivo: z.string().max(300),
+  /** Sai daqui cifrada: a nuvem guarda só o índice cego no evento bruto. */
+  placa: placa.nullish(),
+  validoAte: instante.nullish(),
+  /** `false` quando a verificação local recusou o comando. */
+  atendido: z.boolean(),
+});
+export type DadosDeOperacaoManual = z.infer<typeof dadosDeOperacaoManualSchema>;
+
+export const EQUIPAMENTOS = ['CONTROLADORA', 'CAMERA', 'MOTOR_DE_LEITURA', 'SERVIDOR'] as const;
+
+/**
+ * Conteúdo (`dados`) de um evento `estado_do_equipamento` (Fase 5): peça
+ * que parou de responder ou voltou. É o que permite alertar sem esperar
+ * alguém reclamar no portão.
+ */
+export const dadosDeEstadoDoEquipamentoSchema = z.object({
+  equipamento: z.enum(EQUIPAMENTOS),
+  nome: z.string().max(80),
+  situacao: z.enum(['NORMAL', 'FALHA', 'SEM_RESPOSTA']),
+  mensagem: z.string().max(300),
+  portaoId: uuid.nullish(),
+});
+export type DadosDeEstadoDoEquipamento = z.infer<typeof dadosDeEstadoDoEquipamentoSchema>;
 
 /** O que a nuvem assina num pacote. */
 export interface ConteudoDoPacote {

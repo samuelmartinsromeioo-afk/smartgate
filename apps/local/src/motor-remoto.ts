@@ -18,6 +18,8 @@ import type { Leitura } from '@sg/regras';
 
 export interface OpcoesDoMotor {
   readonly url: string;
+  /** Segredo do serviço de reconhecimento (variável de ambiente). */
+  readonly token?: string | null;
   readonly prazoMs?: number;
   readonly falhasAntesDePausar?: number;
   readonly pausaMs?: number;
@@ -63,7 +65,10 @@ export class MotorRemoto {
     try {
       const r = await buscar(new URL('/ler', this.o.url), {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          ...(this.o.token != null && this.o.token !== '' ? { authorization: `Bearer ${this.o.token}` } : {}),
+        },
         body: JSON.stringify({ imagem, placaDaCamera }),
         signal: AbortSignal.timeout(this.o.prazoMs ?? 800),
       });

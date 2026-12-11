@@ -68,6 +68,11 @@ export type CodigoDoMotivo =
   | 'SEM_VAGA_DE_VISITANTE'
   | 'PLACA_NAO_CADASTRADA'
   | 'CADASTROS_DESATUALIZADOS'
+  // Contingência (Fase 5): ordem dada por pessoa direto no servidor local, e
+  // relógio local que não dá para confiar.
+  | 'BLOQUEIO_LOCAL'
+  | 'LIBERACAO_LOCAL'
+  | 'RELOGIO_SUSPEITO'
   | 'MORADOR_AUTORIZADO'
   | 'VISITANTE_AUTORIZADO';
 
@@ -137,7 +142,32 @@ export interface EntradaDaDecisao {
   /** Visitantes dentro do condomínio agora (para conferir a vaga). */
   readonly visitantesDentro: number;
 
+  /**
+   * Ordem vigente dada por uma PESSOA direto no servidor local para esta placa
+   * (Fase 5), normalmente com a internet fora. `BLOQUEAR` nega; `LIBERAR`
+   * autoriza, porque quem deu a ordem é a própria portaria.
+   *
+   * Dois limites: nenhuma das duas vale para emergência confirmada nem para
+   * saída (ninguém fica preso dentro do condomínio por uma ordem local), e
+   * `LIBERAR` não passa por cima de bloqueio PERMANENTE do cadastro — esse é
+   * decisão da gestão, registrada na nuvem, e o conflito vai para a portaria.
+   */
+  readonly ordemLocal?: OrdemLocalDaPlaca | null;
+
+  /**
+   * O relógio do servidor local merece confiança? Quando ele andou para trás
+   * (bateria, NTP errado, alguém mexendo), a validade de um visitante não quer
+   * dizer nada, e o caso vai para a portaria. Morador não depende de relógio.
+   */
+  readonly relogioConfiavel?: boolean;
+
   readonly configuracao: ConfiguracaoDaDecisao;
+}
+
+export interface OrdemLocalDaPlaca {
+  readonly acao: 'BLOQUEAR' | 'LIBERAR';
+  /** Quem mandou (identificação interna, nunca nome, nunca placa). */
+  readonly quem: string;
 }
 
 export interface VeiculoCadastrado {
@@ -265,6 +295,34 @@ export function decidirAcesso(e: EntradaDaDecisao): Decisao {
   }
   const placa = camera.canonica;
 
+  // 4.1. Ordem dada por pessoa no servidor local vale mais que o cadastro
+  //      vindo da nuvem — é a portaria decidindo no portão, com a internet
+  //      fora. Entra aqui: depois de ter placa, antes de qualquer cadastro.
+  if (e.ordemLocal?.acao === 'BLOQUEAR') {
+    return decisao('NEGAR', 'DESCONHECIDO', placa, [
+      m('BLOQUEIO_LOCAL', 'Esta placa está bloqueada por ordem dada na portaria.'),
+      ...(e.alertas ?? []),
+    ]);
+  }
+  if (e.ordemLocal?.acao === 'LIBERAR') {
+    const bloqueioDaGestao = e.veiculo?.bloqueioPermanente === true;
+    if (bloqueioDaGestao) {
+      return decisao('CONSULTAR_PORTARIA', 'MORADOR', placa, [
+        m('LIBERACAO_LOCAL', 'Liberação dada na portaria para esta placa.'),
+        m('VEICULO_BLOQUEADO', 'O cadastro tem bloqueio permanente, que a liberação da portaria não desfaz: confira antes de abrir.'),
+        ...(e.alertas ?? []),
+      ], e.veiculo?.id ?? null);
+    }
+    const duvidasDaLiberacao = [...(e.alertas ?? [])];
+    const tipo = e.veiculo != null ? 'MORADOR' : e.liberacoes.length > 0 ? 'VISITANTE' : 'DESCONHECIDO';
+    const autorizacao = e.veiculo?.id ?? e.liberacoes[0]?.id ?? null;
+    const liberada = m('LIBERACAO_LOCAL', 'Liberação dada na portaria para esta placa.');
+    if (duvidasDaLiberacao.length > 0) {
+      return decisao('CONSULTAR_PORTARIA', tipo, placa, [liberada, ...duvidasDaLiberacao], autorizacao);
+    }
+    return decisao('ABRIR', tipo, placa, [liberada], autorizacao);
+  }
+
   const duvidas: Motivo[] = [...(e.alertas ?? [])];
   let confianca = e.leituraDaCamera.confianca;
 
@@ -326,6 +384,9 @@ export function decidirAcesso(e: EntradaDaDecisao): Decisao {
     }
     if (e.cadastrosDesatualizados) {
       duvidas.push(m('CADASTROS_DESATUALIZADOS', 'Cadastros sem sincronizar além do prazo: visitante passa pela portaria.'));
+    }
+    if (e.relogioConfiavel === false) {
+      duvidas.push(m('RELOGIO_SUSPEITO', 'O relógio do servidor local não está confiável: a validade do visitante não pode ser conferida.'));
     }
     if (e.sentido === 'ENTRADA' && e.visitantesDentro >= e.configuracao.vagasDeVisitante) {
       duvidas.push(m('SEM_VAGA_DE_VISITANTE', 'Todas as vagas de visitante estão ocupadas.'));

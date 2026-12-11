@@ -22,3 +22,10 @@ desktop.ini
 
 # Cliente Prisma gerado do servidor local
 apps/local/gerado/
+
+# Serviço de reconhecimento (Python): ambiente e pesos do modelo, pesados e
+# baixados por quem instala — nunca versionados.
+.venv/
+__pycache__/
+servicos/reconhecimento/modelos/
+servicos/reconhecimento/imagens/

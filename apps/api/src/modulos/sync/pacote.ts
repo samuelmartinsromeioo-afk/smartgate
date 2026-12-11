@@ -19,7 +19,7 @@ export async function montarCadastros(tx: Tx, condominioId: string, cifra: Cifra
   const c = await tx.condominio.findUniqueOrThrow({ where: { id: condominioId } });
   const cfg = lerConfiguracao(c.configuracao);
   const [portoes, veiculos, liberacoes, emergencias] = await Promise.all([
-    tx.portao.findMany({ where: { condominioId, ativo: true }, select: { id: true, nome: true, sentido: true } }),
+    tx.portao.findMany({ where: { condominioId, ativo: true }, select: { id: true, nome: true, sentido: true, abrePeloLaco: true } }),
     tx.veiculo.findMany({
       where: { condominioId, situacao: { not: 'REMOVIDO' } },
       include: { unidade: { select: { situacao: true } }, moradores: { select: { morador: { select: { situacao: true } } } } },

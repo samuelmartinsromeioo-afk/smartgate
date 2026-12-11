@@ -1,4 +1,5 @@
 import type { Cadastros } from '@sg/protocolo';
+import { LIMITES_DO_PORTAO_PADRAO } from '@sg/portao';
 import { RECONHECIMENTO_PADRAO } from '@sg/reconhecimento';
 import { describe, expect, it } from 'vitest';
 
@@ -20,6 +21,7 @@ const cadastros = (o: Partial<Cadastros> = {}): Cadastros => ({
     exigirDuasLeituras: true,
     saidaLivre: true,
     reconhecimento: RECONHECIMENTO_PADRAO,
+    portao: LIMITES_DO_PORTAO_PADRAO,
   },
   portoes: [],
   veiculos: [

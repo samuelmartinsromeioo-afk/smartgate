@@ -1,4 +1,11 @@
-import { type DadosDeAcesso, type Evento, dadosDeAcessoSchema } from '@sg/protocolo';
+import {
+  type DadosDeAcesso,
+  type Evento,
+  dadosDeAcessoSchema,
+  dadosDeEstadoDoEquipamentoSchema,
+  dadosDeEstadoDoPortaoSchema,
+  dadosDeOperacaoManualSchema,
+} from '@sg/protocolo';
 
 import type { Tx } from '../../nucleo/banco/banco.service.js';
 import type { Cifra } from '../../nucleo/seguranca/cifra.js';
@@ -120,6 +127,107 @@ export async function projetarAcessos(tx: Tx, condominioId: string, servidorLoca
         titulo: FRAUDE[suspeita.codigo] as string,
         corpo: `${suspeita.mensagem} (placa ${d.placa ?? 'não lida'}, ${SENTIDO[d.sentido]} às ${quando})`,
         dados: { eventoId: e.id, codigo: suspeita.codigo },
+      });
+    }
+  }
+}
+
+/** Ocorrências de portão que uma pessoa precisa ver, com título em português. */
+const PORTAO: Record<string, string> = {
+  PORTAO_TRAVADO: 'Portão travado',
+  ABERTURA_NAO_CONFIRMADA: 'O portão não confirmou a abertura',
+  PORTAO_ABERTO_DEMAIS: 'Portão aberto há tempo demais',
+  PULSO_FALHOU: 'A controladora do portão não aceitou o comando',
+  PULSOS_DEMAIS: 'Comandos demais no portão',
+  CENTRAL_EM_FALHA: 'A central do portão está em falha',
+  BORDA_ACIONADA: 'Borda de segurança do portão acionada',
+  EMERGENCIA_ACIONADA: 'Dispositivo de emergência do portão acionado',
+  OPERACAO_MANUAL: 'Portão sendo operado manualmente',
+  PORTAO_BLOQUEADO: 'Portão bloqueado',
+  MUDOU_DE_ESTADO: 'Portão em estado que exige atenção',
+};
+
+const EQUIPAMENTO: Record<string, string> = {
+  CONTROLADORA: 'controladora do portão',
+  CAMERA: 'câmera',
+  MOTOR_DE_LEITURA: 'serviço de reconhecimento',
+  SERVIDOR: 'servidor local',
+};
+
+/** Operações manuais que a gestão precisa saber na hora. */
+const MANUAL_URGENTE = ['ABRIR_PORTAO', 'BLOQUEAR_PORTAO', 'LIBERAR_PLACA'];
+
+const MANUAL: Record<string, string> = {
+  ABRIR_PORTAO: 'Portão aberto manualmente',
+  BLOQUEAR_PORTAO: 'Portão bloqueado na portaria',
+  LIBERAR_PORTAO: 'Portão liberado na portaria',
+  LIMPAR_FALHA: 'Falha do portão encerrada por pessoa',
+  BLOQUEAR_PLACA: 'Placa bloqueada na portaria',
+  LIBERAR_PLACA: 'Placa liberada na portaria',
+};
+
+/**
+ * Eventos de equipamento e de operação manual (Fase 5) viram AVISO para quem
+ * cuida do condomínio. Eles já estão inteiros no evento bruto; aqui só se
+ * decide o que tira alguém do sono.
+ *
+ * Receba só os eventos NOVOS: reenvio não pode gerar aviso repetido.
+ */
+export async function projetarEquipamentos(tx: Tx, condominioId: string, eventos: readonly Evento[], cifra: Cifra): Promise<void> {
+  const gestao = ['SINDICO', 'ADMIN_CONDOMINIO', 'PORTEIRO'] as const;
+  for (const e of eventos) {
+    const quando = new Date(e.ocorridoEm).toISOString();
+
+    if (e.tipo === 'estado_do_portao') {
+      const r = dadosDeEstadoDoPortaoSchema.safeParse(e.dados);
+      if (!r.success || r.data.gravidade !== 'ALERTA') continue;
+      await notificar(tx, {
+        condominioId,
+        papeis: gestao,
+        prioridade: 'ALTA',
+        tipo: 'PORTAO',
+        titulo: PORTAO[r.data.codigo] ?? 'Ocorrência no portão',
+        corpo: `${r.data.mensagem} (estado ${r.data.estado}, às ${quando})`,
+        dados: { eventoId: e.id, portaoId: r.data.portaoId, codigo: r.data.codigo, estado: r.data.estado },
+      });
+      continue;
+    }
+
+    if (e.tipo === 'estado_do_equipamento') {
+      const r = dadosDeEstadoDoEquipamentoSchema.safeParse(e.dados);
+      if (!r.success || r.data.situacao === 'NORMAL') continue;
+      await notificar(tx, {
+        condominioId,
+        papeis: gestao,
+        prioridade: 'ALTA',
+        tipo: 'EQUIPAMENTO',
+        titulo: `Problema na ${EQUIPAMENTO[r.data.equipamento] ?? 'instalação'}`,
+        corpo: `${r.data.nome}: ${r.data.mensagem} (às ${quando})`,
+        dados: { eventoId: e.id, equipamento: r.data.equipamento, nome: r.data.nome, situacao: r.data.situacao },
+      });
+      continue;
+    }
+
+    if (e.tipo === 'operacao_manual') {
+      const r = dadosDeOperacaoManualSchema.safeParse(e.dados);
+      if (!r.success) continue;
+      // A placa chega cifrável no campo próprio; no aviso ela aparece para
+      // quem tem acesso à gestão, como no histórico.
+      const placa = r.data.placa;
+      await notificar(tx, {
+        condominioId,
+        papeis: gestao,
+        prioridade: MANUAL_URGENTE.includes(r.data.acao) ? 'ALTA' : 'NORMAL',
+        tipo: 'OPERACAO_MANUAL',
+        titulo: MANUAL[r.data.acao] ?? 'Operação manual no portão',
+        corpo: `${r.data.quem}: ${r.data.motivo}${placa != null ? ` (placa ${placa})` : ''} — às ${quando}`,
+        dados: {
+          eventoId: e.id,
+          acao: r.data.acao,
+          portaoId: r.data.portaoId ?? null,
+          quem: r.data.quem,
+          ...(placa != null ? { placaHash: hashDaPlaca(cifra, placa) } : {}),
+        },
       });
     }
   }

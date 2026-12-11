@@ -17,7 +17,7 @@ import { BancoService } from '../../nucleo/banco/banco.service.js';
 import { CONFIG, type Config } from '../../nucleo/config.js';
 import { Cifra } from '../../nucleo/seguranca/cifra.js';
 import { montarCadastros } from './pacote.js';
-import { dadosSemPlaca, projetarAcessos } from './projecao.js';
+import { dadosSemPlaca, projetarAcessos, projetarEquipamentos } from './projecao.js';
 
 export interface ServidorAutenticado {
   readonly id: string;
@@ -113,6 +113,10 @@ export class SyncService {
    */
   async gravarEventos(s: ServidorAutenticado, eventos: readonly Evento[]): Promise<string[]> {
     await this.banco.comCondominio(s.condominioId, async (tx) => {
+      // Quais já estavam: reenvio do mesmo lote não pode gerar aviso repetido.
+      const ja = new Set(
+        (await tx.eventoRecebido.findMany({ where: { id: { in: eventos.map((e) => e.id) } }, select: { id: true } })).map((x) => x.id),
+      );
       await tx.eventoRecebido.createMany({
         data: eventos.map((e) => ({
           id: e.id,
@@ -125,6 +129,7 @@ export class SyncService {
         skipDuplicates: true,
       });
       await projetarAcessos(tx, s.condominioId, s.id, eventos, this.cifra);
+      await projetarEquipamentos(tx, s.condominioId, eventos.filter((e) => !ja.has(e.id)), this.cifra);
     });
     return eventos.map((e) => e.id);
   }

@@ -3,38 +3,61 @@ import { readFileSync } from 'node:fs';
 import type { Cadastros } from '@sg/protocolo';
 
 import { PrismaClient } from '../gerado/prisma/index.js';
-import { Agente } from './agente.js';
+import { Agente, VERSAO_DO_SOFTWARE } from './agente.js';
+import { ROTEIRO_PADRAO, imprimirBancada, rodarBancada } from './bancada.js';
 import { lerCameras } from './cameras.js';
 import { lerCenario, quadrosDoCenario } from './cenario.js';
 import { lerChaves } from './chaves.js';
+import { Contingencia, registrarPartida } from './contingencia.js';
 import { inscrever } from './inscrever.js';
 import { MotorRemoto } from './motor-remoto.js';
+import { PORTAO_UNICO, Portoes } from './portao.js';
+import { lerPortoes, montarPortoes } from './portoes.js';
 import { Reconhecimento, configuracaoDoPacote } from './reconhecimento.js';
 import { Receptor } from './receptor.js';
+import { Relogio } from './relogio.js';
 import { leituraDosArgumentos } from './simulador.js';
 
 /**
  * Uso:
  *   node dist/main.js inscrever --api https://api.exemplo --token XXX
- *   node dist/main.js agente                    canal com a nuvem + receptor das câmeras
+ *   node dist/main.js agente                    canal com a nuvem + câmeras + portões
  *   node dist/main.js simular-leitura --placa ABC1D23 --cor prata
  *   node dist/main.js simular-cenario cenarios/noite-chuva.json
+ *   node dist/main.js simular-portao            roteiro de bancada (sem hardware)
  *   node dist/main.js simular-eventos 10        (desenvolvimento: põe eventos na fila)
  *
- * Variáveis de ambiente do reconhecimento (Fase 4):
+ * Contingência (Fase 5) — funciona com a internet fora:
+ *   node dist/main.js bloquear-placa --placa ABC1D23 --quem sindico-1 --motivo "veiculo de terceiro" [--horas 12]
+ *   node dist/main.js liberar-placa  --placa ABC1D23 --quem porteiro-1 --motivo "mudanca do 302"
+ *   node dist/main.js revogar-placa  --placa ABC1D23 --quem sindico-1 --motivo "desfazendo"
+ *   node dist/main.js ordens-locais
+ *   node dist/main.js bloquear-portao --portao unico --quem sindico-1 --motivo "manutencao do trilho"
+ *   node dist/main.js liberar-portao  --portao unico --quem sindico-1 --motivo "manutencao concluida"
+ *   node dist/main.js registrar-manual --portao unico --quem porteiro-1 --motivo "falta de energia"
+ *
+ * Variáveis de ambiente:
  *   CAMERAS_TOKEN        segredo que as câmeras enviam (mínimo 32 caracteres)
  *   PORTA_DAS_CAMERAS    porta do receptor (padrão 8080)
  *   RECONHECIMENTO_URL   serviço da segunda leitura (sem ela, tudo vira dúvida)
+ *   RECONHECIMENTO_TOKEN segredo do serviço de segunda leitura, quando ele exigir
+ *   PERMITIR_CONTROLADORA_NAO_VERIFICADA=1  deixa subir driver não testado em bancada
  */
 function argumento(nome: string): string | undefined {
   const i = process.argv.indexOf(`--${nome}`);
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
-/** Limites do reconhecimento conforme o último pacote aplicado. */
-async function configuracaoVigente(prisma: PrismaClient) {
+function exigir(nome: string): string {
+  const v = argumento(nome);
+  if (v == null || v === '') throw new Error(`Informe --${nome}.`);
+  return v;
+}
+
+/** Último pacote aplicado (ou `null` quando o servidor acabou de ser instalado). */
+async function pacoteVigente(prisma: PrismaClient): Promise<Cadastros | null> {
   const p = await prisma.pacoteAplicado.findFirst({ orderBy: { versao: 'desc' } });
-  return configuracaoDoPacote(p ? (p.cadastros as unknown as Cadastros) : null);
+  return p ? (p.cadastros as unknown as Cadastros) : null;
 }
 
 async function principal(): Promise<void> {
@@ -42,26 +65,49 @@ async function principal(): Promise<void> {
   const prisma = new PrismaClient();
 
   if (comando === 'inscrever') {
-    const api = argumento('api');
-    const token = argumento('token');
-    if (!api || !token) throw new Error('Informe --api e --token.');
-    const r = await inscrever(prisma, api, token);
+    const r = await inscrever(prisma, exigir('api'), exigir('token'));
     console.log(`Servidor inscrito: ${r.servidorLocalId} (condomínio ${r.condominioId}).`);
     await prisma.$disconnect();
+    return;
+  }
+
+  // A bancada do portão não precisa de inscrição nem de banco: ela roda contra
+  // o portão simulado, e é isto que permite conferir a automação sem hardware.
+  if (comando === 'simular-portao') {
+    await prisma.$disconnect();
+    const r = await rodarBancada(ROTEIRO_PADRAO);
+    console.log(imprimirBancada(r));
+    if (r.falhas > 0) process.exitCode = 1;
     return;
   }
 
   const identidade = await prisma.identidade.findUnique({ where: { id: 1 } });
   const chaves = lerChaves();
   if (identidade == null || chaves == null) throw new Error('Servidor não inscrito. Rode o comando inscrever primeiro.');
-  const agente = new Agente(prisma, identidade, chaves.privada);
+  const relogio = new Relogio(prisma);
+  await relogio.iniciar();
+  // O agente consulta a contingência para decidir, e a contingência registra
+  // eventos pelo agente. O laço se fecha aqui, na montagem, com cada um
+  // conhecendo do outro só o que usa.
+  const contingencia: Contingencia = new Contingencia(prisma, {
+    registrarEvento: (tipo, dados, em) => agente.registrarEvento(tipo, dados, em),
+  });
+  const agente: Agente = new Agente(prisma, identidade, chaves.privada, {
+    contingencia: {
+      ordemLocal: (placa, agora) => contingencia.ordemVigente(placa, agora),
+      relogioConfiavel: (ultima) => relogio.confiavel(ultima),
+    },
+  });
+
+  const encerrar = async () => {
+    await prisma.$disconnect();
+  };
 
   if (comando === 'simular-eventos') {
     const n = Number(process.argv[3] ?? '5');
     for (let i = 0; i < n; i += 1) await agente.registrarEvento('diagnostico', { simulado: true, n: i });
     console.log(`${n} eventos na fila.`);
-    await prisma.$disconnect();
-    return;
+    return encerrar();
   }
 
   if (comando === 'simular-leitura') {
@@ -69,19 +115,69 @@ async function principal(): Promise<void> {
     console.log(`${r.decisao.acao} (${r.decisao.tipo})`);
     for (const m of r.decisao.motivos) console.log(`  - ${m.mensagem}`);
     console.log('Evento na fila; sai para a nuvem quando o agente estiver conectado.');
-    await prisma.$disconnect();
-    return;
+    return encerrar();
+  }
+
+  // --- contingência: ordens dadas por pessoa, sem depender da internet -------
+  if (comando === 'bloquear-placa' || comando === 'liberar-placa') {
+    const acao = comando === 'bloquear-placa' ? 'BLOQUEAR' : 'LIBERAR';
+    const horas = argumento('horas');
+    const r = await contingencia.ordenar(acao, {
+      placa: exigir('placa'),
+      quem: exigir('quem'),
+      motivo: exigir('motivo'),
+      ...(horas != null ? { horas: Number(horas) } : {}),
+    });
+    console.log(`${acao === 'BLOQUEAR' ? 'Bloqueio' : 'Liberação'} de ${r.placa} válido até ${r.validoAte.toISOString()}.`);
+    console.log('Vale já na próxima passagem; o evento sai para a nuvem quando houver internet.');
+    return encerrar();
+  }
+
+  if (comando === 'revogar-placa') {
+    const n = await contingencia.revogar({ placa: exigir('placa'), quem: exigir('quem'), motivo: exigir('motivo') });
+    console.log(n === 0 ? 'Não havia ordem vigente para esta placa.' : `${n} ordem(ns) revogada(s).`);
+    return encerrar();
+  }
+
+  if (comando === 'ordens-locais') {
+    const ordens = await contingencia.vigentes();
+    if (ordens.length === 0) console.log('Nenhuma ordem local vigente.');
+    for (const o of ordens) {
+      console.log(`${o.acao.padEnd(9)} ${o.placa}  até ${o.validoAte.toISOString()}  por ${o.quem}: ${o.motivo}`);
+    }
+    return encerrar();
+  }
+
+  if (comando === 'bloquear-portao' || comando === 'liberar-portao') {
+    const portao = exigir('portao');
+    const quem = exigir('quem');
+    const motivo = exigir('motivo');
+    if (comando === 'bloquear-portao') await contingencia.bloquearPortao(portao, quem, motivo);
+    else await contingencia.liberarPortao(portao, quem, motivo);
+    console.log(`Portão ${portao} ${comando === 'bloquear-portao' ? 'bloqueado' : 'liberado'}. Vale quando o agente reiniciar ou já agora, se ele estiver rodando.`);
+    return encerrar();
+  }
+
+  if (comando === 'registrar-manual') {
+    const portao = argumento('portao') ?? PORTAO_UNICO;
+    const id = await contingencia.registrarAberturaManual({
+      portaoId: portao === PORTAO_UNICO ? null : portao,
+      quem: exigir('quem'),
+      motivo: exigir('motivo'),
+    });
+    console.log(`Abertura manual registrada (evento ${id}).`);
+    return encerrar();
   }
 
   if (comando === 'simular-cenario') {
     const caminho = process.argv[3];
     if (!caminho) throw new Error('Informe o arquivo do cenário.');
     const cenario = lerCenario(readFileSync(caminho, 'utf8'));
-    const cfg = await configuracaoVigente(prisma);
+    const cfg = configuracaoDoPacote(await pacoteVigente(prisma));
     const url = process.env.RECONHECIMENTO_URL;
     const reconhecimento = new Reconhecimento(
       agente,
-      url ? new MotorRemoto({ url, log: () => undefined }) : null,
+      url ? new MotorRemoto({ url, token: process.env.RECONHECIMENTO_TOKEN ?? null, log: () => undefined }) : null,
       cfg,
       { log: () => undefined },
     );
@@ -105,14 +201,31 @@ async function principal(): Promise<void> {
       for (const m of p.motivos) console.log(`    - ${m}`);
     }
     await reconhecimento.parar();
-    await prisma.$disconnect();
-    return;
+    return encerrar();
   }
 
   if (comando === 'agente') {
+    await registrarPartida(prisma, agente, VERSAO_DO_SOFTWARE);
     agente.iniciar();
+    const cadastros = await pacoteVigente(prisma);
 
-    // Receptor das câmeras: só sobe com câmera configurada e segredo definido.
+    // --- portões ------------------------------------------------------------
+    const { montados, recusados } = montarPortoes(lerPortoes());
+    for (const r of recusados) console.log(`[portão] ${r.nome} NÃO subiu: ${r.motivo}`);
+    const portoes = montados.length === 0 ? null : new Portoes(agente);
+    if (portoes != null) {
+      for (const p of montados) {
+        portoes.ligar({ portaoId: p.portaoId, nome: p.nome, driver: p.driver, contexto: p.contexto, intervaloDaLeituraMs: p.intervaloDaLeituraMs });
+        console.log(`[portão] ${p.nome} em ${p.driver.nome} (${p.contexto.endereco}, saída ${p.contexto.saida})`);
+      }
+      portoes.aplicarCadastros(cadastros);
+      portoes.aplicarBloqueios(await contingencia.bloqueiosDePortao());
+      portoes.iniciar();
+    } else {
+      console.log('[portão] nenhuma controladora em dados-locais/portoes.json: o portão continua manual');
+    }
+
+    // --- câmeras e reconhecimento -------------------------------------------
     const cameras = lerCameras();
     const token = process.env.CAMERAS_TOKEN ?? '';
     let reconhecimento: Reconhecimento | null = null;
@@ -123,7 +236,16 @@ async function principal(): Promise<void> {
       console.log('[receptor] CAMERAS_TOKEN ausente ou curto (mínimo 32 caracteres): reconhecimento desligado');
     } else {
       const url = process.env.RECONHECIMENTO_URL;
-      reconhecimento = new Reconhecimento(agente, url ? new MotorRemoto({ url }) : null, await configuracaoVigente(prisma));
+      reconhecimento = new Reconhecimento(agente, url ? new MotorRemoto({ url, token: process.env.RECONHECIMENTO_TOKEN ?? null }) : null, configuracaoDoPacote(cadastros), {
+        ...(portoes != null
+          ? {
+              portaoApto: (id) => portoes.aptoPara(id),
+              aoCapturar: (id) => portoes.informarCaptura(id),
+              aoAvaliar: (id) => portoes.informarAvaliacao(id),
+              aoDecidir: (p) => portoes.aoDecidir(p),
+            }
+          : {}),
+      });
       reconhecimento.iniciar();
       receptor = new Receptor(reconhecimento, {
         porta: Number(process.env.PORTA_DAS_CAMERAS ?? '8080'),
@@ -134,14 +256,26 @@ async function principal(): Promise<void> {
       if (!url) console.log('[receptor] sem RECONHECIMENTO_URL: sem segunda leitura, toda passagem vira dúvida');
     }
 
+    // Pacote novo da nuvem: limites do reconhecimento e do portão mudam juntos.
+    const atualizar = setInterval(() => {
+      void (async () => {
+        const novo = await pacoteVigente(prisma);
+        reconhecimento?.aplicarConfiguracao(configuracaoDoPacote(novo));
+        portoes?.aplicarCadastros(novo);
+        await relogio.marcar();
+      })();
+    }, 30_000);
+
     let saindo = false;
     const sair = () => {
       if (saindo) return;
       saindo = true;
+      clearInterval(atualizar);
       agente.parar();
       void (async () => {
         await receptor?.parar();
         await reconhecimento?.parar();
+        await portoes?.parar();
         await prisma.$disconnect();
         process.exit(0);
       })();
@@ -151,7 +285,10 @@ async function principal(): Promise<void> {
     return;
   }
 
-  throw new Error('Comando desconhecido. Use: inscrever | agente | simular-leitura | simular-cenario | simular-eventos');
+  throw new Error(
+    'Comando desconhecido. Use: inscrever | agente | simular-leitura | simular-cenario | simular-portao | simular-eventos | ' +
+      'bloquear-placa | liberar-placa | revogar-placa | ordens-locais | bloquear-portao | liberar-portao | registrar-manual',
+  );
 }
 
 principal().catch((e: unknown) => {

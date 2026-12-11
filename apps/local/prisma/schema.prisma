@@ -63,3 +63,47 @@ model EstadoDaPlaca {
   @@index([tipo, ultimoSentido])
   @@map("estado_das_placas")
 }
+
+/// Ordem dada por PESSOA direto no servidor local (síndico ou porteiro),
+/// normalmente com a internet fora: bloquear ou liberar uma placa. Tem prazo
+/// curto de propósito — permissão sem validade é permissão esquecida. Vira
+/// evento `operacao_manual` para a nuvem.
+model OrdemLocal {
+  id         String    @id @db.Uuid
+  placa      String
+  /// BLOQUEAR | LIBERAR
+  acao       String
+  motivo     String
+  /// Quem mandou (identificação interna do usuário, não o nome).
+  quem       String
+  criadoEm   DateTime  @default(now()) @map("criado_em") @db.Timestamptz(3)
+  validoAte  DateTime  @map("valido_ate") @db.Timestamptz(3)
+  revogadoEm DateTime? @map("revogado_em") @db.Timestamptz(3)
+
+  @@index([placa, validoAte])
+  @@map("ordens_locais")
+}
+
+/// Bloqueio de um portão feito no servidor local. Fica no banco para
+/// sobreviver a reinício: portão bloqueado tem que continuar bloqueado depois
+/// de faltar luz.
+model BloqueioDePortao {
+  portaoId String   @id @map("portao_id")
+  motivo   String
+  quem     String
+  criadoEm DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+
+  @@map("bloqueios_de_portao")
+}
+
+/// Relógio do servidor. Guarda o maior instante já visto: se o relógio do
+/// sistema voltar atrás (bateria, NTP errado, alguém mexendo), a validade de
+/// visitante deixa de ser confiável e o caso vai para a portaria.
+model Relogio {
+  id         Int       @id @default(1)
+  maiorVisto DateTime  @map("maior_visto") @db.Timestamptz(3)
+  /// Quando se percebeu o relógio andando para trás (null = nunca).
+  suspeitoEm DateTime? @map("suspeito_em") @db.Timestamptz(3)
+
+  @@map("relogio")
+}

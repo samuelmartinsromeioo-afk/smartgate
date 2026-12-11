@@ -31,8 +31,17 @@ const linhas = [
   '# Segredo que as câmeras enviam ao receptor (Authorization: Bearer).',
   `CAMERAS_TOKEN=${randomBytes(32).toString('base64url')}`,
   'PORTA_DAS_CAMERAS=8080',
-  '# Serviço da segunda leitura. Sem ele, toda passagem vira dúvida.',
+  '# Serviço da segunda leitura (servicos/reconhecimento). Sem ele, toda',
+  '# passagem vira dúvida e vai para a portaria.',
   '# RECONHECIMENTO_URL=http://127.0.0.1:8099',
+  '# O mesmo valor vai em RECONHECIMENTO_TOKEN do serviço Python.',
+  `RECONHECIMENTO_TOKEN=${randomBytes(32).toString('base64url')}`,
+  '# --- Servidor local: portões (Fase 5) ---',
+  '# A fiação fica em dados-locais/portoes.json; os SEGREDOS das controladoras',
+  '# ficam aqui, com o nome que o arquivo indicar em "segredoEm". Exemplo:',
+  '# PORTAO_ENTRADA_SEGREDO=',
+  '# Driver ainda não testado em bancada só sobe com isto em 1 (não recomendado).',
+  '# PERMITIR_CONTROLADORA_NAO_VERIFICADA=0',
   '',
 ];
 writeFileSync(arquivo, linhas.join('\n'), { mode: 0o600 });

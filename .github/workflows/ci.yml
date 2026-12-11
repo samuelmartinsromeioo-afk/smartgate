@@ -50,3 +50,11 @@ jobs:
 
       - name: Verificação ponta a ponta
         run: npm run e2e
+
+      # As travas de segurança do serviço de segunda leitura (de onde a imagem
+      # pode vir, token, regra de confiança) são Python puro, sem dependência:
+      # rodam aqui de graça. O teste de fumaça com os modelos ONNX é pulado
+      # sozinho — o CI não baixa peso de modelo.
+      - name: Serviço de reconhecimento (sem modelos)
+        working-directory: servicos/reconhecimento
+        run: python3 -m unittest teste_servico -v

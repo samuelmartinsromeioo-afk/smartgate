@@ -215,3 +215,77 @@ describe('saída', () => {
     expect(decidirAcesso(e).acao).toBe('ABRIR');
   });
 });
+
+/**
+ * Contingência (Fase 5): ordem dada por pessoa direto no servidor local, com
+ * a internet fora, e relógio local em que não se pode confiar.
+ */
+describe('ordem local e relógio', () => {
+  it('placa bloqueada na portaria é negada, mesmo sendo de morador', () => {
+    const d = decidirAcesso(base({ ordemLocal: { acao: 'BLOQUEAR', quem: 'usuario-7' } }));
+    expect(d.acao).toBe('NEGAR');
+    expect(d.motivos[0]?.codigo).toBe('BLOQUEIO_LOCAL');
+  });
+
+  it('placa liberada na portaria abre, mesmo sem cadastro nenhum', () => {
+    const d = decidirAcesso(base({ veiculo: null, liberacoes: [], ordemLocal: { acao: 'LIBERAR', quem: 'usuario-7' } }));
+    expect(d.acao).toBe('ABRIR');
+    expect(d.tipo).toBe('DESCONHECIDO');
+    expect(d.motivos.map((x) => x.codigo)).toEqual(['LIBERACAO_LOCAL']);
+  });
+
+  it('liberação da portaria não desfaz bloqueio permanente da gestão', () => {
+    const d = decidirAcesso(base({
+      veiculo: veiculo({ bloqueioPermanente: true }),
+      ordemLocal: { acao: 'LIBERAR', quem: 'porteiro-1' },
+    }));
+    expect(d.acao).toBe('CONSULTAR_PORTARIA');
+    expect(d.motivos.map((x) => x.codigo)).toContain('VEICULO_BLOQUEADO');
+  });
+
+  it('liberação da portaria com indício de fraude ainda vai para a portaria', () => {
+    const d = decidirAcesso(base({
+      veiculo: null,
+      ordemLocal: { acao: 'LIBERAR', quem: 'porteiro-1' },
+      alertas: [{ codigo: 'POSSIVEL_CARONA', mensagem: 'Dois veículos muito próximos no portão.' }],
+    }));
+    expect(d.acao).toBe('CONSULTAR_PORTARIA');
+  });
+
+  it('ordem local não atrapalha emergência confirmada', () => {
+    const d = decidirAcesso(base({
+      viaturaDetectada: true,
+      emergenciaAtiva: true,
+      ordemLocal: { acao: 'BLOQUEAR', quem: 'porteiro-1' },
+    }));
+    expect(d.acao).toBe('ABRIR');
+    expect(d.tipo).toBe('EMERGENCIA');
+  });
+
+  it('ordem local não prende ninguém dentro: a saída continua livre', () => {
+    const d = decidirAcesso(base({ sentido: 'SAIDA', ordemLocal: { acao: 'BLOQUEAR', quem: 'porteiro-1' } }));
+    expect(d.acao).toBe('REGISTRAR');
+  });
+
+  it('relógio suspeito manda o visitante para a portaria', () => {
+    const d = decidirAcesso(base({ veiculo: null, liberacoes: [liberacao()], relogioConfiavel: false }));
+    expect(d.acao).toBe('CONSULTAR_PORTARIA');
+    expect(d.motivos.map((x) => x.codigo)).toContain('RELOGIO_SUSPEITO');
+  });
+
+  it('relógio suspeito não atrapalha morador (ele não depende de prazo)', () => {
+    const d = decidirAcesso(base({ relogioConfiavel: false }));
+    expect(d.acao).toBe('ABRIR');
+  });
+
+  it('nenhuma mensagem de ordem local contém placa', () => {
+    const casos = [
+      decidirAcesso(base({ ordemLocal: { acao: 'BLOQUEAR', quem: 'u1' } })),
+      decidirAcesso(base({ veiculo: null, ordemLocal: { acao: 'LIBERAR', quem: 'u1' } })),
+      decidirAcesso(base({ veiculo: null, liberacoes: [liberacao()], relogioConfiavel: false })),
+    ];
+    for (const d of casos) {
+      for (const motivo of d.motivos) expect(motivo.mensagem).not.toMatch(/[A-Z]{3}[-\s]?(?:[0-9]{4}|[0-9][A-Z][0-9]{2})/);
+    }
+  });
+});

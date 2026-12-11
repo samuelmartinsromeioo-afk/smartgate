@@ -62,7 +62,7 @@ flowchart LR
 | **Câmera LPR** | Captura e lê a placa; envia o evento ao servidor | Não decide nada |
 | **Reconhecimento** (Python) | Segunda leitura da placa, cor e categoria do veículo, a partir da imagem | Não autoriza |
 | **Servidor local** | Decide, registra, comanda a controladora, serve a portaria, guarda eventos e sincroniza | Não depende da internet para decidir |
-| **Controladora** | Confere suas condições locais e aciona o relé; lê os sensores | Não guarda regra de negócio |
+| **Controladora** | Aciona o relé quando mandado e lê os sensores | Não guarda regra de negócio nem decide. *Mudança da Fase 5: as verificações locais antes de qualquer comando (fotocélula, borda, posição, bloqueio, falha, intervalo e teto de pulsos) ficam no servidor local, em `packages/portao`, e não na controladora — assim elas são as mesmas em qualquer fabricante e cada uma tem teste próprio* |
 | **Central do automatizador** | Move o portão, com os próprios dispositivos de segurança | Nunca é modificada pelo SmartGate |
 | **Chave de emergência** | Abre o portão por fora de todo o software | — |
 | **API central** | Cadastros, app, painéis, push, histórico consolidado, licenças | Não abre portão diretamente |
@@ -170,6 +170,23 @@ Estados especiais, a partir de qualquer estado: `BLOQUEADO` (por um administrado
 
 **Regra:** toda transição a partir de `COMANDO_ENVIADO` só acontece por **sinal de sensor**. Sem sensor de posição, o portão fica com estado "desconhecido", e isso é um alerta, não um palpite.
 
+**Implementado na Fase 5** em `packages/portao` (puro, sem I/O), com três
+diferenças em relação a este desenho, todas para o lado seguro:
+
+1. `DESCONHECIDO` é um estado de verdade, com nome, e não um "alerta": é onde o
+   portão parte ao ligar e para onde ele volta quando o comando sai e não há
+   sensor de posição para confirmar.
+2. `COMANDO_ENVIADO` sem confirmação **não vai direto para `FALHA`**. Uma
+   falha de sensor isolada deixaria o portão morto. A ocorrência é registrada
+   como alerta e, na **terceira** seguida, o portão fica em `FALHA` presa, que
+   só sai com pessoa e motivo.
+3. O estado não é guardado: é **calculado** a cada sinal, com precedência
+   emergência → falha → manual → bloqueio → sensor de posição → fase da
+   passagem. Assim o software não pode discordar do equipamento.
+
+Detalhes, as treze verificações locais e os prazos em
+[08-fase5-automacao.md](08-fase5-automacao.md).
+
 ---
 
 ## 5. Comunicação nuvem ↔ servidor local
@@ -212,13 +229,15 @@ smartgate/
 │   ├── regras/          ← decisão de acesso (pura, 100% testada): usada pela nuvem e pelo local
 │   ├── protocolo/       ← mensagens nuvem ↔ local, assinaturas, versões
 │   ├── reconhecimento/  ← quadro → passagem: qualidade, consenso, confiança, fraude (puro)
-│   └── drivers/         ← câmeras e controladoras (Hikvision, Control iD, contrato genérico)
+│   ├── portao/          ← máquina de estados do portão e verificações locais (puro)
+│   └── drivers/         ← câmeras e controladoras (Hikvision, Control iD, relé HTTP, simulada)
 ├── apps/
 │   ├── api/             ← NestJS, modo "nuvem"
 │   ├── local/           ← servidor local: canal com a nuvem, receptor de câmeras, decisão
 │   ├── web/             ← painéis + portaria (React)
-│   ├── app/             ← app do morador (Expo)
-│   └── reconhecimento/  ← Python: segunda leitura (depende de autorização para baixar os pesos)
+│   └── app/             ← app do morador (Expo)
+├── servicos/
+│   └── reconhecimento/  ← Python: segunda leitura (fast-alpr + ONNX), processo separado
 ├── infra/               ← docker-compose, instalador do servidor local, backup
 └── docs/
 ```
@@ -231,6 +250,13 @@ apenas com a segunda leitura da imagem, atrás de um contrato HTTP. O simulador
 não é um app: é um formato de cenário lido pelo próprio servidor local
 (`apps/local/cenarios`), e cada cenário também roda como teste. Detalhes em
 [07-fase4-reconhecimento.md](07-fase4-reconhecimento.md).
+
+**Mudou na Fase 5:** o serviço Python saiu de `apps/` para `servicos/`, porque
+ele não é um app do monorepo (não é workspace npm, tem o próprio ambiente e o
+próprio ciclo de vida) — o que o liga ao resto é só o contrato HTTP. E a lógica
+do portão ganhou pacote próprio, `packages/portao`, pelo mesmo motivo que a do
+reconhecimento ganhou: ela decide o que pode ser comandado, e isso tem que ser
+testável sem portão nenhum.
 
 ---
 
