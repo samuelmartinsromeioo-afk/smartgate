@@ -597,6 +597,10 @@ export function Historico({ condominioId }: { condominioId: string }) {
         ...(aplicado.de !== '' ? { de: new Date(aplicado.de).toISOString() } : {}),
       }), [condominioId, aplicado]));
   const [aviso, setAviso] = useState<string | null>(null);
+  // O nome do portão vem do cadastro; o evento guarda só o id.
+  const portoes = useDados<{ id: string; nome: string; sentido: string; ativo: boolean; abrePeloLaco: boolean }[]>(
+    useCallback(() => api.portoes(condominioId), [condominioId]),
+  );
 
   return (
     <>
@@ -652,6 +656,7 @@ export function Historico({ condominioId }: { condominioId: string }) {
                 <th scope="col">Sentido</th>
                 <th scope="col">Tipo</th>
                 <th scope="col">Resultado</th>
+                <th scope="col">Origem</th>
                 <th scope="col">Motivos</th>
               </tr>
             </thead>
@@ -670,6 +675,16 @@ export function Historico({ condominioId }: { condominioId: string }) {
                     <td>{a.tipo.toLowerCase()}</td>
                     <td>
                       <Selo gravidade={r.gravidade}>{r.texto}</Selo>
+                    </td>
+                    {/* §12.2 pede câmera, estado do portão e id do evento. */}
+                    <td className="fraco">
+                      {a.camera ?? 'câmera não informada'}
+                      {a.estadoDoPortao != null ? ' · portão ' + a.estadoDoPortao : ''}
+                      {portoes.dados != null && a.portaoId != null
+                        ? ' · ' + (portoes.dados.find((g) => g.id === a.portaoId)?.nome ?? '')
+                        : ''}
+                      <br />
+                      <span title="Id do evento, para procurar no bruto">{a.id.slice(0, 8)}</span>
                     </td>
                     <td className="fraco">{a.motivos.map((m) => m.mensagem).join(' ')}</td>
                   </tr>
@@ -869,7 +884,23 @@ export function Portoes({ condominioId }: { condominioId: string }) {
 // --- configuração -----------------------------------------------------------
 
 /** Só os campos que a gestão mexe no dia a dia; o resto é ajuste técnico. */
-const CAMPOS_DA_CONFIGURACAO: readonly { readonly chave: string; readonly rotulo: string; readonly tipo: 'numero' | 'sim-nao'; readonly ajuda: string }[] = [
+const CAMPOS_DA_CONFIGURACAO: readonly {
+  readonly chave: string;
+  readonly rotulo: string;
+  readonly tipo: 'numero' | 'sim-nao' | 'escolha';
+  readonly ajuda: string;
+  readonly opcoes?: readonly { readonly valor: string; readonly texto: string }[];
+}[] = [
+  {
+    chave: 'aprovacaoDeVeiculo',
+    rotulo: 'Veículo cadastrado pelo morador',
+    tipo: 'escolha',
+    ajuda: 'Com aprovação da gestão, o veículo não abre nada antes de alguém conferir.',
+    opcoes: [
+      { valor: 'GESTAO', texto: 'Passa por aprovação da gestão' },
+      { valor: 'AUTOMATICA', texto: 'Fica ativo na hora' },
+    ],
+  },
   { chave: 'visitantesPermitidos', rotulo: 'Aceitar visitante de carro', tipo: 'sim-nao', ajuda: 'Desligado, nenhum visitante entra de carro.' },
   { chave: 'vagasDeVisitante', rotulo: 'Vagas de visitante', tipo: 'numero', ajuda: 'Quantos visitantes podem estar dentro ao mesmo tempo.' },
   { chave: 'prazoMaximoDeVisitanteDias', rotulo: 'Prazo máximo que o morador pode dar (dias)', tipo: 'numero', ajuda: '' },
@@ -900,7 +931,16 @@ export function Configuracao({ condominioId }: { condominioId: string }) {
         ) : (
           <>
             {CAMPOS_DA_CONFIGURACAO.map((c) =>
-              c.tipo === 'sim-nao' ? (
+              c.tipo === 'escolha' ? (
+                <Escolha
+                  key={c.chave}
+                  rotulo={c.rotulo}
+                  valor={String(valor(c.chave) ?? '')}
+                  aoMudar={(v) => setMudancas({ ...mudancas, [c.chave]: v })}
+                  opcoes={c.opcoes ?? []}
+                  dica={c.ajuda}
+                />
+              ) : c.tipo === 'sim-nao' ? (
                 <Escolha
                   key={c.chave}
                   rotulo={c.rotulo}

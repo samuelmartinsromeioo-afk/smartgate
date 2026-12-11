@@ -280,6 +280,7 @@ async function principal(): Promise<void> {
         ...(portoes != null
           ? {
               portaoApto: (id) => portoes.aptoPara(id),
+              estadoDoPortao: (id) => portoes.estados().find((p) => p.portaoId === id)?.estado ?? null,
               aoCapturar: (id) => portoes.informarCaptura(id),
               aoAvaliar: (id) => portoes.informarAvaliacao(id),
             }

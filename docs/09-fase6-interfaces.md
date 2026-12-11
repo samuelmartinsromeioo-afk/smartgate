@@ -140,6 +140,13 @@ Três decisões:
   `diasMaximosSemSincronizar`. É o mesmo caminho de uma internet caída, que o
   sistema já trata. A conexão aberta cai na hora da suspensão.
 
+**Histórico completo (§12.2).** Cada registro guarda data, hora, placa, cor
+e modelo lidos, sentido, tipo, resultado, motivo da negativa, **câmera**,
+**estado do portão no instante da decisão** e o id do evento. Os dois últimos
+vêm do servidor local, que é quem sabe: a câmera estava no evento desde a
+Fase 4, e o estado do portão passou a viajar junto na Fase 6 — sem isso, o
+painel mostraria o estado de AGORA, que não é o da passagem.
+
 Esconder um botão no navegador nunca foi segurança: **quem decide o que cada
 pessoa pode fazer é o servidor**, a cada pedido. A navegação por papéis é
 conveniência.
@@ -199,7 +206,7 @@ A caixa de avisos já existia desde a Fase 3. A Fase 6 acrescenta:
 | `apps/portaria` | 29 testes: vocabulário da tela (inclusive a trava que falha quando a regra ganha motivo novo) e a tela com DOM — negar sem motivo, aviso de placa no motivo, e "o portão não abriu" |
 | `apps/web` | 12 testes: duas etapas, códigos de recuperação que aparecem uma vez, senha da portaria gerada, configuração que só manda o que mudou |
 | `apps/morador` | 11 testes: nenhum botão de abrir portão, veículo pendente, prazos limitados pelo condomínio, emergência com dupla confirmação, preferências |
-| `scripts/e2e/verifica-fase6.ts` | 74 verificações com HTTP de verdade |
+| `scripts/e2e/verifica-fase6.ts` | 78 verificações com HTTP de verdade |
 
 A verificação ponta a ponta é a que prova o que nenhum teste de unidade
 prova: a gestão define a senha na **nuvem**, ela viaja no pacote assinado, o
@@ -223,6 +230,11 @@ nuvem** como operação manual, apontando para o acesso que estava resolvendo.
 4. **Planos, licenças e contratos** no painel da plataforma: o §25 deixa
    cobrança fora da v1; o que ficou é a suspensão, que é o que o produto
    precisa para operar.
-5. **Teste com gente de verdade.** A tela da portaria foi feita para quem tem
+5. **Horário permitido para visitante.** O §12.2 lista isso entre o que o
+   condomínio configura, e ele não existe nem na regra nem na API — veículo de
+   morador tem janela de horário desde a Fase 3, visitante não. Entra com a
+   regra, não com a tela: é decisão de acesso, e por isso vai para a Fase 7
+   junto com o resto do §19.
+6. **Teste com gente de verdade.** A tela da portaria foi feita para quem tem
    pouca familiaridade com tecnologia; se ela cumpre isso, só se descobre com
    um porteiro na frente dela. Fase 8.

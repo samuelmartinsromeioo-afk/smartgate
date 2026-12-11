@@ -488,6 +488,10 @@ model EventoDeAcesso {
   autorizacaoId   String?             @map("authorization_id") @db.Uuid
   versaoDoPacote  Int                 @map("versao_do_pacote")
   recebidoEm      DateTime            @default(now()) @map("recebido_em") @db.Timestamptz(3)
+  /// De qual câmera veio a leitura e em que estado o portão estava no
+  /// instante da decisão (§12.2 pede os dois no histórico). Informativos.
+  camera          String?             @map("camera")
+  estadoDoPortao  String?             @map("estado_do_portao")
 
   @@index([condominioId, ocorridoEm])
   @@index([condominioId, placaHash, ocorridoEm])

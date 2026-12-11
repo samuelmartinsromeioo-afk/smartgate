@@ -33,6 +33,8 @@ export interface OpcoesDoReconhecimento {
   readonly log?: (msg: string) => void;
   /** Estado do portão (Fase 5): controladora muda ou portão em falha = não apto. */
   readonly portaoApto?: (portaoId: string | null) => boolean;
+  /** Estado do portão por extenso, só para o histórico (§12.2). */
+  readonly estadoDoPortao?: (portaoId: string | null) => string | null;
   /**
    * Avisado quando um quadro é aceito e quando a decisão vai ser tomada. É o
    * que faz a máquina de estados do portão (Fase 5) andar pelas fases
@@ -172,7 +174,13 @@ export class Reconhecimento {
 
     // 3. Decisão, com o último pacote aplicado.
     this.avisar(() => this.opcoes.aoAvaliar?.(p.portaoId), 'aoAvaliar');
-    const leitura = montarLeitura(p, segunda?.leitura ?? null, alertas, this.opcoes.portaoApto?.(p.portaoId) ?? true);
+    const leitura = montarLeitura(
+      p,
+      segunda?.leitura ?? null,
+      alertas,
+      this.opcoes.portaoApto?.(p.portaoId) ?? true,
+      this.opcoes.estadoDoPortao?.(p.portaoId) ?? null,
+    );
     const r = await this.agente.processarLeitura(leitura, agora);
 
     this.vigia.registrarDesfecho(p, r.decisao.acao === 'ABRIR' || r.decisao.acao === 'REGISTRAR' ? 'ABRIU' : 'NAO_ABRIU', agora);
@@ -197,6 +205,7 @@ export function montarLeitura(
   servidor: LeituraDoPortao['servidor'],
   alertas: readonly Motivo[],
   portaoApto: boolean,
+  estadoDoPortao: string | null = null,
 ): LeituraDoPortao {
   return {
     portaoId: p.portaoId,
@@ -210,6 +219,7 @@ export function montarLeitura(
     portaoApto,
     alertas,
     nomeDaCamera: p.camera,
+    estadoDoPortao,
     quadros: p.quadros,
     quadrosLegiveis: p.consenso.quadrosLegiveis,
   };

@@ -31,6 +31,8 @@ export interface LeituraDoPortao {
   readonly alertas?: readonly Motivo[];
   /** De onde saiu a leitura, para medir a instalação. Não decide nada. */
   readonly nomeDaCamera?: string;
+  /** Estado do portão agora, para o histórico (§12.2). Não decide nada. */
+  readonly estadoDoPortao?: string | null;
   readonly quadros?: number;
   readonly quadrosLegiveis?: number;
 }
@@ -163,6 +165,7 @@ export function decidirComPacote(
       quadros: leitura.quadros ?? null,
       quadrosLegiveis: leitura.quadrosLegiveis ?? null,
       confiancaDoServidor: leitura.servidor?.confianca ?? null,
+      estadoDoPortao: leitura.estadoDoPortao ?? null,
     },
   };
 }

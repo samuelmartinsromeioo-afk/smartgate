@@ -73,6 +73,8 @@ export async function projetarAcessos(tx: Tx, condominioId: string, servidorLoca
       unidadeId: d.unidadeId,
       autorizacaoId: d.autorizacaoId,
       versaoDoPacote: d.versaoDoPacote,
+      camera: d.camera ?? null,
+      estadoDoPortao: d.estadoDoPortao ?? null,
     })),
     skipDuplicates: true,
   });

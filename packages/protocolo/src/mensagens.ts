@@ -212,6 +212,12 @@ export const dadosDeAcessoSchema = z.object({
   quadrosLegiveis: z.number().int().min(0).max(1_000).nullish(),
   /** Confiança da segunda leitura (serviço de reconhecimento), quando houve. */
   confiancaDoServidor: z.number().min(0).max(1).nullish(),
+  /**
+   * Estado do portão no instante da decisão (§12.2 pede isso no histórico).
+   * Vem do servidor local, que é quem sabe; `null` quando ele não comanda
+   * portão nenhum.
+   */
+  estadoDoPortao: z.string().max(40).nullish(),
 });
 export type DadosDeAcesso = z.infer<typeof dadosDeAcessoSchema>;
 

@@ -25,6 +25,7 @@ const api = {
   acessos: vi.fn(),
   acessosCsv: vi.fn(),
   visaoGeral: vi.fn(),
+  portoes: vi.fn(),
 };
 
 vi.mock('./api.js', async () => {
@@ -171,6 +172,7 @@ describe('configuração', () => {
 describe('histórico', () => {
   it('exporta CSV e avisa que a exportação é auditada', async () => {
     api.acessos.mockResolvedValue([]);
+    api.portoes.mockResolvedValue([]);
     api.acessosCsv.mockResolvedValue('id,ocorrido_em\n1,2026-12-11');
     // jsdom não baixa arquivo: o que importa é a chamada e o aviso.
     URL.createObjectURL = vi.fn(() => 'blob:x');

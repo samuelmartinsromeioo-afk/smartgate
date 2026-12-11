@@ -181,6 +181,8 @@ export interface Acesso {
   readonly unidadeId: string | null;
   readonly portaoId: string | null;
   readonly confianca: number | null;
+  readonly camera: string | null;
+  readonly estadoDoPortao: string | null;
 }
 
 export interface Veiculo {

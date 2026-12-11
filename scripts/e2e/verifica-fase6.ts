@@ -147,6 +147,7 @@ async function main(): Promise<void> {
     intervaloDoTiqueMs: 50,
     log: () => undefined,
     portaoApto: (id) => portoes.aptoPara(id),
+    estadoDoPortao: (id) => portoes.estados().find((p) => p.portaoId === id)?.estado ?? null,
     aoDecidir: (p) => {
       decididas.push(p);
       portoes.aoDecidir(p);
@@ -304,6 +305,18 @@ async function main(): Promise<void> {
   confere('a decisão do porteiro chegou à nuvem', manuais.some((d) => d.acao === 'CONFIRMAR_ACESSO' && d.quem === PORTEIRO), manuais.map((d) => d.acao));
   confere('ela aponta para o acesso que estava sendo resolvido', manuais.find((d) => d.acao === 'CONFIRMAR_ACESSO')?.acessoId === caso);
   confere('nenhum evento bruto guarda placa legível (LGPD)', !JSON.stringify(brutos).includes('ABC1D23') && !JSON.stringify(brutos).includes('XYZ9A88'));
+
+  const historico = await http('GET', base + '/acessos?limite=50', undefined, admin);
+  const passagem = (historico.corpo as { id: string; camera: string | null; estadoDoPortao: string | null; portaoId: string | null }[]).find(
+    (a) => a.camera != null,
+  );
+  // §12.2: o histórico traz câmera, estado do portão e id do evento.
+  confere('o histórico guarda de qual câmera veio a leitura', passagem?.camera === 'cam-entrada', passagem);
+  confere('e em que estado o portão estava na hora', typeof passagem?.estadoDoPortao === 'string', passagem?.estadoDoPortao);
+  confere('e o portão por onde foi', passagem?.portaoId === PORTAO);
+
+  const csv = await http('GET', base + '/acessos.csv?limite=50', undefined, admin);
+  confere('a exportação leva as mesmas colunas', csv.texto.includes('camera') && csv.texto.includes('estado_do_portao'), csv.texto.slice(0, 160));
 
   const avisos = await http('GET', '/eu/notificacoes', undefined, admin);
   const tipos = (avisos.corpo as { tipo: string }[]).map((a) => a.tipo);

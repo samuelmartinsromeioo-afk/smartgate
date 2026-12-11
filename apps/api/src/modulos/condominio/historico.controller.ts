@@ -46,6 +46,8 @@ function mostrar(e: EventoDeAcesso, cifra: Cifra) {
     unidadeId: e.unidadeId,
     portaoId: e.portaoId,
     autorizacaoId: e.autorizacaoId,
+    camera: e.camera,
+    estadoDoPortao: e.estadoDoPortao,
   };
 }
 
@@ -80,11 +82,16 @@ export class HistoricoController {
       exigirGestao(p);
       const lista = await tx.eventoDeAcesso.findMany({ where: this.filtro(cid, p, f), orderBy: { ocorridoEm: 'desc' }, take: f.limite });
       await auditar(tx, { acao: 'HISTORICO_EXPORTADO', condominioId: cid, autorId: u.id, depois: { linhas: lista.length, filtro: f }, ip: req.ip ?? null });
-      const cabecalho = ['id', 'ocorrido_em', 'sentido', 'placa', 'cor_lida', 'categoria_lida', 'tipo', 'resultado', 'motivos', 'unidade_id', 'portao_id'];
+      const cabecalho = [
+        'id', 'ocorrido_em', 'sentido', 'placa', 'cor_lida', 'categoria_lida', 'tipo',
+        'resultado', 'motivos', 'unidade_id', 'portao_id', 'camera', 'estado_do_portao',
+      ];
       const linhas = lista.map((e) => {
         const m = mostrar(e, this.cond.cifra);
         const motivos = (m.motivos as { mensagem: string }[]).map((x) => x.mensagem).join('; ');
-        return [m.id, m.ocorridoEm, m.sentido, m.placa, m.corLida, m.categoriaLida, m.tipo, m.acao, motivos, m.unidadeId, m.portaoId].map(celula).join(',');
+        return [m.id, m.ocorridoEm, m.sentido, m.placa, m.corLida, m.categoriaLida, m.tipo, m.acao, motivos, m.unidadeId, m.portaoId, m.camera, m.estadoDoPortao]
+          .map(celula)
+          .join(',');
       });
       return `${BOM}${[cabecalho.join(','), ...linhas].join('\r\n')}\r\n`;
     });
