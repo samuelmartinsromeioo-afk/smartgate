@@ -24,6 +24,9 @@ export const CONFIGURACAO_PADRAO: ConfiguracaoDoCondominio = {
   diasMaximosSemSincronizar: 7,
   visitantesPermitidos: true,
   vagasDeVisitante: 2,
+  // Vazio = qualquer horário. Restringir visitante por horário é escolha do
+  // condomínio, não padrão nosso.
+  horariosDeVisitante: [],
   minutosDoModoEmergencia: 20,
   limitesDeConfianca: { alta: 0.9, media: 0.7 },
   exigirDuasLeituras: true,

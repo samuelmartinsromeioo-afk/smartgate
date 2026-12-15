@@ -209,6 +209,8 @@ export interface ConfiguracaoDaDecisao {
   readonly saidaLivre: boolean;
   readonly visitantesPermitidos: boolean;
   readonly vagasDeVisitante: number;
+  /** Horários em que visitante pode ENTRAR. Vazio: qualquer horário (§12.2). */
+  readonly horariosDeVisitante: readonly JanelaDeHorario[];
 }
 
 export function faixaDeConfianca(confianca: number, limites: ConfiguracaoDaDecisao['limites']): Faixa {
@@ -390,6 +392,25 @@ export function decidirAcesso(e: EntradaDaDecisao): Decisao {
     }
     if (e.sentido === 'ENTRADA' && e.visitantesDentro >= e.configuracao.vagasDeVisitante) {
       duvidas.push(m('SEM_VAGA_DE_VISITANTE', 'Todas as vagas de visitante estão ocupadas.'));
+    }
+    // Horário permitido para visitante (§12.2). Só na ENTRADA: visitante que
+    // já está dentro sai a qualquer hora, senão o portão prenderia gente lá
+    // dentro quando a janela fechasse. E é NEGAR, não dúvida — o condomínio
+    // que configurou isso decidiu que, fora da janela, não entra; mandar para
+    // a portaria devolveria a decisão a quem ela foi tirada de propósito.
+    const horarios: readonly JanelaDeHorario[] = e.configuracao.horariosDeVisitante;
+    if (
+      e.sentido === 'ENTRADA' &&
+      horarios.length > 0 &&
+      !horarios.some((j) => dentroDaJanela(j, e.horaLocal.diaDaSemana, e.horaLocal.minutos))
+    ) {
+      return decisao(
+        'NEGAR',
+        'VISITANTE',
+        placa,
+        [m('FORA_DO_HORARIO', 'Fora do horário em que o condomínio aceita visitante.'), ...(e.alertas ?? [])],
+        vigente.id,
+      );
     }
     duvidas.push(...indiciosDeClone(e, vigente.cor, vigente.categoria));
     if (duvidas.length > 0) return decisao('CONSULTAR_PORTARIA', 'VISITANTE', placa, duvidas, vigente.id);

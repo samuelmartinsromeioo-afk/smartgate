@@ -97,6 +97,21 @@ async function main(): Promise<void> {
   const audCfg = await comoPlataforma((tx) => tx.registroDeAuditoria.findFirst({ where: { condominioId: C, acao: 'CONFIGURACAO_ALTERADA' } }));
   confere('auditoria guarda antes e depois da configuração', (audCfg?.antes as { vagasDeVisitante?: number })?.vagasDeVisitante === 2 && (audCfg?.depois as { vagasDeVisitante?: number })?.vagasDeVisitante === 1);
 
+  // Horário permitido para visitante (§12.2), que entrou na Fase 7. Vazio é o
+  // padrão: restringir horário é escolha do condomínio, não nossa.
+  confere('por padrão visitante não tem restrição de horário', Array.isArray(cfg.corpo.horariosDeVisitante) && cfg.corpo.horariosDeVisitante.length === 0, cfg.corpo.horariosDeVisitante);
+  const comHorario = await http(
+    'PUT',
+    `${base}/configuracao`,
+    { horariosDeVisitante: [{ dias: [1, 2, 3, 4, 5], inicio: 480, fim: 1200 }] },
+    admin,
+  );
+  confere('gestão define o horário de visitante', comHorario.status === 200 && comHorario.corpo.horariosDeVisitante?.length === 1, comHorario.corpo.horariosDeVisitante);
+  const horarioRuim = await http('PUT', `${base}/configuracao`, { horariosDeVisitante: [{ dias: [9], inicio: 480, fim: 1200 }] }, admin);
+  confere('dia da semana inválido é recusado', horarioRuim.status === 400, horarioRuim.corpo);
+  const semHorario = await http('PUT', `${base}/configuracao`, { horariosDeVisitante: [] }, admin);
+  confere('e dá para tirar a restrição de novo', semHorario.status === 200 && semHorario.corpo.horariosDeVisitante.length === 0);
+
   // --- veículos -------------------------------------------------------------------------
   secao('Veículos');
   const pedido = await http('POST', `${base}/veiculos`, { unidadeId: A101, placa: 'abc-1d23', cor: 'prata', modelo: 'Onix' }, m1);

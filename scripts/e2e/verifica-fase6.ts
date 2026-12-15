@@ -13,6 +13,7 @@
  *
  * Pré-requisito: API rodando. Uso: npx tsx --env-file=.env scripts/e2e/verifica-fase6.ts
  */
+import { createECDH, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 
 import { ControladoraSimulada, PortaoSimulado } from '@sg/drivers';
@@ -386,12 +387,31 @@ async function main(): Promise<void> {
   confere('a mesma liberação não avisa duas vezes', (denovo.corpo as { enviados: number }).enviados === 0, denovo.corpo);
 
   // --- aparelho para push ----------------------------------------------------------
+  //
+  // Mudou na Fase 7: quando esta suíte foi escrita, bastava um token, porque
+  // nada era enviado. Agora um aparelho WEB sem as chaves da inscrição é
+  // recusado — sem elas não há como cifrar, e sem cifrar não se manda nada.
   secao('Aparelho para aviso por push');
-  const aparelho = await http('POST', '/eu/dispositivos', { plataforma: 'WEB', token: 'token-de-push-' + sufixo + '-aaaaaaaaaaaa' }, moradorToken);
-  confere('o aparelho fica registrado para a Fase 7', aparelho.status === 201 && aparelho.corpo.id != null, aparelho.corpo);
+  const chavesDoAparelho = createECDH('prime256v1');
+  chavesDoAparelho.generateKeys();
+  const enderecoDoAparelho = `https://push.exemplo.invalid/${sufixo}/aaaaaaaaaaaa`;
+  const aparelho = await http(
+    'POST',
+    '/eu/dispositivos',
+    {
+      plataforma: 'WEB',
+      token: enderecoDoAparelho,
+      p256dh: chavesDoAparelho.getPublicKey('base64url'),
+      auth: randomBytes(16).toString('base64url'),
+    },
+    moradorToken,
+  );
+  confere('o aparelho fica registrado com a inscrição completa', aparelho.status === 201 && aparelho.corpo.id != null, aparelho.corpo);
+  const semChaves = await http('POST', '/eu/dispositivos', { plataforma: 'WEB', token: `${enderecoDoAparelho}-2` }, moradorToken);
+  confere('aparelho WEB sem as chaves da inscrição é recusado', semChaves.status === 400 && semChaves.corpo.codigo === 'INSCRICAO_INCOMPLETA', semChaves.corpo);
   const curto = await http('POST', '/eu/dispositivos', { plataforma: 'WEB', token: 'curto' }, moradorToken);
   confere('token inválido é recusado', curto.status === 400);
-  const esqueceu = await http('DELETE', '/eu/dispositivos', { token: `token-de-push-${sufixo}-aaaaaaaaaaaa` }, moradorToken);
+  const esqueceu = await http('DELETE', '/eu/dispositivos', { token: enderecoDoAparelho }, moradorToken);
   confere('e o morador pode esquecer o aparelho', esqueceu.status === 204);
 
   // --- aprovação do veículo --------------------------------------------------------

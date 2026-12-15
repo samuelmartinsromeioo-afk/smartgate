@@ -179,10 +179,13 @@ export class PushService implements OnApplicationBootstrap, OnModuleDestroy {
 
     const agora = new Date();
     await this.banco.comPlataforma('marcar avisos como empurrados', async (tx) => {
-      // Marca TODOS os da passada, inclusive os de quem não tem aparelho
-      // nenhum: para esses não há o que empurrar, e deixá-los pendentes faria a
-      // fila crescer para sempre, empurrando os avisos novos para fora do
-      // `take` e atrasando quem de fato espera aviso.
+      // Marca TODOS os da passada: os de quem não tem aparelho nenhum (não há o
+      // que empurrar) e também os que FALHARAM. Não há nova tentativa, e é
+      // escolha: o aviso continua na caixa, então a pessoa o vê ao abrir o
+      // aplicativo e nada se perde; já uma fila que nunca esvazia empurraria os
+      // avisos novos para fora do `take` e atrasaria justamente quem espera
+      // aviso agora. Falha seguida do mesmo aparelho é tratada abaixo, pelo
+      // contador — é lá que um aparelho morto é esquecido.
       await tx.notificacao.updateMany({ where: { id: { in: pendentes.map((n) => n.id) } }, data: { empurradaEm: agora } });
       for (const [id, quantas] of falhaPorAparelho) {
         const atual = aparelhos.find((a) => a.id === id);

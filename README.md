@@ -2,9 +2,10 @@
 
 Plataforma de controle de acesso veicular para condomínios (leitura de placa, visitantes com prazo, portaria em tempo real, emergência e operação local sem internet).
 
-Estado: **Fase 6 (interfaces) entregue.** Fases 0 a 5 concluídas. Detalhes da Fase 6 em [docs/09-fase6-interfaces.md](docs/09-fase6-interfaces.md).
+Estado: **Fase 7 (segurança e testes) entregue.** Fases 0 a 6 concluídas.
+O entregável da Fase 7 é o **[relatório de homologação](docs/11-homologacao.md)**; o que foi construído e por quê está em [docs/10-fase7-seguranca.md](docs/10-fase7-seguranca.md).
 
-O que ainda não está entregue está listado no fim de cada relatório de fase: hardware em [docs/08 §8](docs/08-fase5-automacao.md#8-o-que-não-está-entregue-depende-do-mundo-físico) (bancada e medição com a câmera no local) e, em [docs/09 §9](docs/09-fase6-interfaces.md#9-o-que-não-está-entregue), push nativo, e-mail e HTTPS na rede da portaria.
+O que ainda não está entregue está na [seção 6 do relatório de homologação](docs/11-homologacao.md#6-o-que-falta-e-de-quem-é): bancada com a controladora comprada, medição do reconhecimento com a câmera no local, HTTPS, teste de invasão por terceiro e um comando de superusuário para o papel do backup.
 
 ## O que existe
 
@@ -21,6 +22,9 @@ O que ainda não está entregue está listado no fim de cada relatório de fase:
 | Tela da portaria | `apps/portaria` | Fila dos casos que a regra mandou para uma pessoa, abertura com motivo, visitantes esperados e bloqueio de placa. Servida pelo servidor local: **funciona sem internet** |
 | Painéis | `apps/web` | Painel do condomínio (cadastros, histórico, configuração, auditoria) e da plataforma (visão geral, instalação, suspensão) |
 | Aplicativo do morador | `apps/morador` | Web instalável: veículos, liberação de visitante com prazo, histórico da unidade, avisos e botão de emergência. Nunca abre portão |
+| Avisos por push | `apps/api/src/modulos/avisos` | Web Push cifrado fim a fim (RFC 8291) e assinado (VAPID), provado contra o vetor oficial do RFC. A placa sai do push e fica só na caixa: push aparece em tela bloqueada |
+| E-mail e recuperação | `apps/api/src/modulos/email`, `.../auth/recuperacao.service.ts` | SMTP falado direto no socket, sem dependência nova; recuperação de senha com token de uso único, e o segundo fator continua obrigatório para quem tem MFA |
+| Detecção e alerta | `apps/api/src/modulos/vigilancia` | Transforma padrão em alerta (§14): abertura negada em série, placa bloqueada, permissões em lote, força bruta, enumeração de condomínio, visitantes demais, relógio suspeito. **Avisa, não bloqueia** |
 
 ## Como rodar (desenvolvimento)
 
@@ -36,6 +40,26 @@ node --env-file=.env apps/api/dist/main.js     # API na porta 4000
 npm test                 # testes de unidade
 npm run e2e              # verificação ponta a ponta (sobe a própria API; porta 4000 livre)
 ```
+
+`npm run e2e` roda seis suítes; a da Fase 7 **ataca** a API (acesso sem login,
+escalada de privilégio, travessia entre condomínios e unidades, injeção, XSS,
+CSRF, reuso de token, adulteração). Ela respeita o limite de 20 logins por
+minuto da própria rota em vez de desligá-lo, e por isso espera uma janela no
+meio do caminho — isso é esperado, não travamento.
+
+### Backup (§18: "backup só conta depois de restaurado em teste")
+
+```bash
+node scripts/backup/backup.mjs fazer                                 # dump cifrado + manifesto
+node scripts/backup/backup.mjs restaurar --arquivo X.sgbak --banco Y
+node scripts/backup/backup.mjs verificar                             # faz, restaura, confere e descarta
+```
+
+O usuário da aplicação **não** consegue fazer backup: as tabelas têm `FORCE ROW
+LEVEL SECURITY`, que vale até para o dono. Isso é o isolamento funcionando.
+Crie um papel só para o backup, com `BYPASSRLS` — o script imprime o SQL — e
+aponte `BACKUP_DATABASE_URL` para ele. Detalhes em
+[docs/10 §7](docs/10-fase7-seguranca.md#7-backup-com-restauração-testada-18).
 
 Instalar um servidor local: gere o token em `POST /plataforma/condominios/:id/servidores-locais` e rode `npm run inscrever -w @sg/local -- --api <URL> --token <TOKEN>`; depois `npm run agente -w @sg/local`.
 
@@ -101,7 +125,11 @@ curl "http://127.0.0.1:9100/bancada?falha=1"
 ```
 
 As senhas ficam no que `popular.ts` imprime. O condomínio chama-se
-"Residencial Jardim das Acácias"; rodar o script de novo refaz o mesmo conjunto.
+"Residencial Jardim das Acácias". Rodar o script de novo **aposenta** a execução
+anterior (condomínio desativado, com sufixo no nome) e cria outra com os mesmos
+nomes e senhas — ele não apaga a anterior porque histórico e auditoria têm
+gatilho de somente-inserção no banco, e isso vale inclusive para um script de
+demonstração.
 
 Com a internet fora, síndico e porteiro operam pelo próprio servidor local
 (`bloquear-placa`, `liberar-placa`, `bloquear-portao`, `registrar-manual`); toda

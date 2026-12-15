@@ -268,13 +268,25 @@ async function principal(): Promise<void> {
     // --- câmeras e reconhecimento -------------------------------------------
     const cameras = lerCameras();
     const token = process.env.CAMERAS_TOKEN ?? '';
+    // Câmera com segredo próprio não depende do comum; o comum só precisa
+    // existir se SOBRAR alguma sem o seu.
+    const semSegredoProprio = cameras.filter((c) => c.segredo == null);
     let reconhecimento: Reconhecimento | null = null;
     let receptor: Receptor | null = null;
     if (cameras.length === 0) {
       console.log('[receptor] nenhuma câmera em dados-locais/cameras.json: reconhecimento desligado');
-    } else if (token.length < 32) {
-      console.log('[receptor] CAMERAS_TOKEN ausente ou curto (mínimo 32 caracteres): reconhecimento desligado');
+    } else if (semSegredoProprio.length > 0 && token.length < 32) {
+      console.log(
+        `[receptor] ${semSegredoProprio.map((c) => c.nome).join(', ')} não tem "segredoEm" e CAMERAS_TOKEN está ausente ou curto: reconhecimento desligado`,
+      );
     } else {
+      if (semSegredoProprio.length > 0) {
+        // §14 proíbe senha compartilhada entre equipamentos. Avisa alto, em vez
+        // de deixar a instalação seguir achando que está tudo certo.
+        console.log(
+          `[receptor] ATENÇÃO: ${semSegredoProprio.map((c) => c.nome).join(', ')} usa(m) o segredo COMUM. Dê "segredoEm" a cada câmera: com um segredo só, arrancar uma câmera dá o direito de falar em nome de todas.`,
+        );
+      }
       const url = process.env.RECONHECIMENTO_URL;
       reconhecimento = new Reconhecimento(agente, url ? new MotorRemoto({ url, token: process.env.RECONHECIMENTO_TOKEN ?? null }) : null, configuracaoDoPacote(cadastros), {
         ...(portoes != null

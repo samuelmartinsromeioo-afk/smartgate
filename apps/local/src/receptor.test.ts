@@ -158,3 +158,72 @@ describe('Receptor', () => {
     ).toThrow(/32/);
   });
 });
+
+/**
+ * §14: "nunca senha de fábrica, nem senha compartilhada entre equipamentos ou
+ * condomínios". Com um segredo só para todas as câmeras, arrancar uma do poste
+ * e ler a configuração dela daria o direito de mandar leitura em nome de
+ * qualquer outra — inclusive a do portão social.
+ */
+describe('Receptor com segredo por câmera (§14)', () => {
+  const SEGREDO_DA_ENTRADA = 'segredo-so-da-camera-da-entrada-1234';
+  const SEGREDO_DA_SAIDA = 'segredo-so-da-camera-da-saida-12345678';
+  let falso: ReconhecimentoFalso;
+  let receptor: Receptor;
+  let base: string;
+
+  beforeEach(async () => {
+    falso = new ReconhecimentoFalso();
+    receptor = new Receptor(falso.como(), {
+      porta: 0,
+      endereco: '127.0.0.1',
+      token: TOKEN,
+      cameras: [
+        { nome: 'cam-entrada', driver: 'generico', portaoId: PORTAO, sentido: 'ENTRADA', segredo: SEGREDO_DA_ENTRADA },
+        { nome: 'cam-saida', driver: 'generico', portaoId: null, sentido: 'SAIDA', segredo: SEGREDO_DA_SAIDA },
+        // Esta ficou sem o seu: cai no comum, como numa instalação antiga.
+        { nome: 'cam-servico', driver: 'generico', portaoId: null, sentido: 'ENTRADA' },
+      ],
+      log: () => undefined,
+    });
+    await receptor.iniciar();
+    const endereco = (receptor as unknown as { servidor: { address(): { port: number } } }).servidor.address();
+    base = `http://127.0.0.1:${endereco.port}`;
+  });
+
+  afterEach(async () => {
+    await receptor.parar();
+  });
+
+  const mandar = (caminho: string, segredo: string) =>
+    fetch(`${base}${caminho}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${segredo}` },
+      body: JSON.stringify({ id: `evt-${Math.random()}`, placa: 'ABC1D23', confianca: 0.9 }),
+    });
+
+  it('cada câmera entra com o próprio segredo', async () => {
+    expect((await mandar('/camera/generico/cam-entrada', SEGREDO_DA_ENTRADA)).status).toBe(202);
+    expect((await mandar('/camera/generico/cam-saida', SEGREDO_DA_SAIDA)).status).toBe(202);
+  });
+
+  it('o segredo de UMA câmera não vale para OUTRA', async () => {
+    expect((await mandar('/camera/generico/cam-saida', SEGREDO_DA_ENTRADA)).status).toBe(401);
+    expect((await mandar('/camera/generico/cam-entrada', SEGREDO_DA_SAIDA)).status).toBe(401);
+  });
+
+  it('o segredo comum não abre a câmera que tem o seu', async () => {
+    expect((await mandar('/camera/generico/cam-entrada', TOKEN)).status).toBe(401);
+  });
+
+  it('a câmera sem segredo próprio ainda usa o comum (instalação antiga)', async () => {
+    expect((await mandar('/camera/generico/cam-servico', TOKEN)).status).toBe(202);
+    expect((await mandar('/camera/generico/cam-servico', SEGREDO_DA_ENTRADA)).status).toBe(401);
+  });
+
+  it('câmera que não existe responde 401, não 404: a rota não lista as câmeras instaladas', async () => {
+    // Se respondesse 404 aqui e 401 ali, bastaria variar o nome para descobrir
+    // quais câmeras existem no condomínio.
+    expect((await mandar('/camera/generico/cam-que-nao-existe', SEGREDO_DA_ENTRADA)).status).toBe(401);
+  });
+});

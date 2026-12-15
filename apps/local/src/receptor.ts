@@ -36,12 +36,28 @@ export interface CameraConfigurada {
   readonly sentido: Sentido;
   /** Câmera que fica sempre em infravermelho (a cor nunca decide). */
   readonly infravermelhoSempre?: boolean | undefined;
+  /**
+   * Segredo DESTA câmera.
+   *
+   * O §14 é explícito: "nunca senha de fábrica, nem senha compartilhada entre
+   * equipamentos ou condomínios". Com um segredo só para todas, bastaria
+   * arrancar uma câmera do poste e ler a configuração dela para poder mandar
+   * leitura em nome de qualquer outra — inclusive a do portão social.
+   *
+   * Ausente: cai no segredo comum (`CAMERAS_TOKEN`), que ainda existe para a
+   * instalação que já está no ar, e o receptor avisa no log. Instalação nova
+   * define `segredoEm` por câmera.
+   */
+  readonly segredo?: string | undefined;
 }
 
 export interface OpcoesDoReceptor {
   readonly porta: number;
   readonly endereco?: string;
-  /** Segredo que a câmera precisa enviar. Sem ele, o receptor não sobe. */
+  /**
+   * Segredo comum, usado só pelas câmeras que não têm o seu próprio. Sem ele e
+   * sem segredo por câmera, o receptor não sobe.
+   */
   readonly token: string;
   readonly cameras: readonly CameraConfigurada[];
   readonly tamanhoMaximoDoCorpo?: number;
@@ -115,7 +131,7 @@ export class Receptor {
     }
 
     const token = tokenDoPedido(req);
-    if (token == null || !segredoConfere(token, this.o.token)) {
+    if (token == null) {
       this.responder(res, 401, { erro: 'TOKEN_INVALIDO' });
       return;
     }
@@ -128,6 +144,17 @@ export class Receptor {
     const [, nomeDoDriver = '', nomeDaCamera = ''] = partes;
     const driver = driverDeCamera(nomeDoDriver);
     const camera = this.cameras.get(decodeURIComponent(nomeDaCamera).toLowerCase());
+
+    // O segredo é conferido contra o DESTA câmera, e por isso depois de saber
+    // qual ela é. Quando a câmera não existe, confere-se contra o segredo comum
+    // mesmo assim: senão a resposta mudaria conforme o nome acertasse ou não, e
+    // a rota viraria um descobridor dos nomes das câmeras instaladas.
+    const esperado = camera?.segredo ?? this.o.token;
+    if (!segredoConfere(token, esperado)) {
+      this.responder(res, 401, { erro: 'TOKEN_INVALIDO' });
+      return;
+    }
+
     if (driver == null) {
       this.responder(res, 404, { erro: 'DRIVER_DESCONHECIDO', driver: nomeDoDriver });
       return;

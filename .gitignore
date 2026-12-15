@@ -29,3 +29,6 @@ apps/local/gerado/
 __pycache__/
 servicos/reconhecimento/modelos/
 servicos/reconhecimento/imagens/
+
+# Backups: nunca no git (contêm o banco inteiro, ainda que cifrado).
+backups/

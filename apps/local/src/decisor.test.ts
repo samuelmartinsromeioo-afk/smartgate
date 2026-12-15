@@ -16,6 +16,7 @@ const cadastros = (o: Partial<Cadastros> = {}): Cadastros => ({
     diasMaximosSemSincronizar: 7,
     visitantesPermitidos: true,
     vagasDeVisitante: 2,
+    horariosDeVisitante: [],
     minutosDoModoEmergencia: 20,
     limitesDeConfianca: { alta: 0.9, media: 0.7 },
     exigirDuasLeituras: true,

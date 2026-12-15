@@ -5,7 +5,10 @@
  * veículos, histórico de passagens, uma liberação de visitante e avisos. Serve
  * para abrir o painel e o aplicativo do morador com conteúdo de verdade.
  *
- * Idempotente pelo nome do condomínio: rodar de novo refaz o mesmo conjunto.
+ * Rodar de novo APOSENTA a execução anterior (condomínio desativado, com
+ * sufixo no nome, e e-mails renomeados) e cria um conjunto novo com os mesmos
+ * nomes e senhas. A anterior não é apagada porque o histórico e a auditoria
+ * têm gatilho de somente-inserção no banco — e é assim que tem de ser.
  *
  *   npx tsx --env-file=.env scripts/demo/popular.ts
  */
@@ -32,6 +35,9 @@ function placa(texto: string): { cifrada: string; hash: string; canonica: string
   return { cifrada: cifra.cifrar(p.canonica), hash: cifra.indiceCego(`placa:${p.canonica}`), canonica: p.canonica };
 }
 
+/** Preenchido dentro da transação; usado para imprimir a configuração local. */
+let idsDosPortoes: { entrada: string; saida: string; servico: string } | null = null;
+
 const agora = new Date();
 const minutos = (n: number): Date => new Date(agora.getTime() + n * 60_000);
 const horas = (n: number): Date => minutos(n * 60);
@@ -41,31 +47,38 @@ async function main(): Promise<void> {
     async (tx) => {
       await tx.$executeRaw`SELECT set_config('sg.escopo', 'plataforma', true), set_config('sg.condominio', '', true)`;
 
-      // --- limpa uma execução anterior ------------------------------------
-      const antigo = await tx.condominio.findFirst({ where: { nome: NOME } });
-      if (antigo != null) {
-        const id = antigo.id;
-        await tx.$executeRaw`SELECT set_config('sg.escopo', 'plataforma', true)`;
-        await tx.notificacao.deleteMany({ where: { condominioId: id } });
-        await tx.$executeRawUnsafe(`DELETE FROM access_events WHERE condominium_id = $1::uuid`, id);
-        await tx.$executeRawUnsafe(`DELETE FROM local_sync_events WHERE condominium_id = $1::uuid`, id);
-        await tx.liberacaoDeVisitante.deleteMany({ where: { condominioId: id } });
-        await tx.avisoDeVeiculo.deleteMany({ where: { condominioId: id } });
-        await tx.veiculoDoMorador.deleteMany({ where: { condominioId: id } });
-        await tx.veiculo.deleteMany({ where: { condominioId: id } });
-        await tx.morador.deleteMany({ where: { condominioId: id } });
-        await tx.unidade.deleteMany({ where: { condominioId: id } });
-        await tx.portao.deleteMany({ where: { condominioId: id } });
-        await tx.senhaDaPortaria.deleteMany({ where: { condominioId: id } });
-        await tx.tokenDeInscricao.deleteMany({ where: { condominioId: id } });
-        await tx.servidorLocal.deleteMany({ where: { condominioId: id } });
-        const papeis = await tx.papelDoUsuario.findMany({ where: { condominioId: id } });
-        await tx.papelDoUsuario.deleteMany({ where: { condominioId: id } });
-        for (const p of papeis) {
-          const resta = await tx.papelDoUsuario.count({ where: { usuarioId: p.usuarioId } });
-          if (resta === 0) await tx.usuario.delete({ where: { id: p.usuarioId } }).catch(() => undefined);
+      // --- aposenta uma execução anterior -----------------------------------
+      //
+      // Não dá para APAGAR a execução anterior, e isso é o sistema funcionando:
+      // `access_events`, `audit_logs` e `local_sync_events` têm gatilho de
+      // somente-inserção no banco. Histórico e auditoria não se apagam, nem por
+      // script de demonstração — foi exatamente para isso que o gatilho existe.
+      //
+      // Então a execução anterior é APOSENTADA: o condomínio vira DESATIVADO e
+      // ganha sufixo no nome, as pessoas dele ganham sufixo no e-mail (que é
+      // único) e tudo fica onde está. A nova execução nasce limpa, com os
+      // mesmos nomes e e-mails de sempre, e o histórico antigo continua lá
+      // preso ao condomínio aposentado — invisível nas telas, porque ele está
+      // desativado.
+      const anteriores = await tx.condominio.findMany({ where: { nome: NOME } });
+      for (const antigo of anteriores) {
+        const marca = antigo.id.slice(0, 8);
+        await tx.condominio.update({
+          where: { id: antigo.id },
+          data: { nome: `${NOME} (demonstração anterior ${marca})`, situacao: 'DESATIVADO' },
+        });
+        const papeis = await tx.papelDoUsuario.findMany({ where: { condominioId: antigo.id }, select: { usuarioId: true } });
+        for (const { usuarioId } of [...new Map(papeis.map((p) => [p.usuarioId, p])).values()]) {
+          const u = await tx.usuario.findUnique({ where: { id: usuarioId }, select: { email: true } });
+          if (u == null || !u.email.endsWith('@demonstracao.local')) continue;
+          await tx.usuario.update({
+            where: { id: usuarioId },
+            data: { email: u.email.replace('@demonstracao.local', `+${marca}@demonstracao.local`), situacao: 'DESATIVADO' },
+          });
         }
-        await tx.condominio.delete({ where: { id } });
+      }
+      if (anteriores.length > 0) {
+        console.log(`${anteriores.length} execução(ões) anterior(es) aposentada(s): o histórico delas não se apaga, por desenho.`);
       }
 
       // --- condomínio -------------------------------------------------------
@@ -325,6 +338,7 @@ async function main(): Promise<void> {
 
       console.log(`Condomínio: ${NOME} (${cid})`);
       console.log(`Passagens no histórico: ${passagens.length}`);
+      idsDosPortoes = { entrada: entrada.id, saida: saida.id, servico: servico.id };
     },
     { timeout: 180_000 },
   );
@@ -336,6 +350,36 @@ async function main(): Promise<void> {
   console.log(`Porteiro (tela da portaria): porteiro@demonstracao.local / Portaria@2026`);
   console.log('');
   console.log('Código do MFA da síndica: npx tsx scripts/demo/codigo.ts');
+  console.log('');
+  console.log('--- configuração do servidor local -----------------------------');
+  console.log('Os ids dos portões mudam a cada execução, então a fiação de');
+  console.log('mentira precisa ser reapontada. Em apps/local/dados-locais/:');
+  console.log('');
+  if (idsDosPortoes != null) {
+    console.log('portoes.json:');
+    console.log(
+      JSON.stringify(
+        [{ nome: 'portao-social', portaoId: idsDosPortoes.entrada, driver: 'rele-http', endereco: 'http://127.0.0.1:9100', saida: 1, intervaloDaLeituraMs: 500 }],
+        null,
+        2,
+      ),
+    );
+    console.log('');
+    console.log('cameras.json:');
+    console.log(
+      JSON.stringify(
+        [
+          { nome: 'cam-entrada', driver: 'generico', portaoId: idsDosPortoes.entrada, sentido: 'ENTRADA' },
+          { nome: 'cam-saida', driver: 'generico', portaoId: idsDosPortoes.saida, sentido: 'SAIDA' },
+        ],
+        null,
+        2,
+      ),
+    );
+    console.log('');
+    console.log('E o servidor local precisa ser inscrito de novo neste condomínio:');
+    console.log('  npx tsx --env-file=.env scripts/demo/servidor-local.ts');
+  }
   console.log(`Ou leia no autenticador: ${buildOtpAuthUrl({ secretBase32: SEGREDO_MFA, accountName: 'sindico@demonstracao.local', issuer: 'SmartGate' })}`);
 }
 

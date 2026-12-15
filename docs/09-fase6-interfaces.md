@@ -218,23 +218,24 @@ nuvem** como operação manual, apontando para o acesso que estava resolvendo.
 
 ## 9. O que NÃO está entregue
 
-1. **Push nativo** (FCM/APNs) e o empacotamento em loja. O registro de
-   aparelho existe; falta o envio. Fase 7.
+1. ~~**Push nativo**~~ **Feito na Fase 7**, por Web Push (RFC 8291/8292), que é
+   o caminho certo para um aplicativo web instalável — e com ele veio o
+   trabalhador de serviço que faltava, que é o que torna o aplicativo
+   instalável de verdade no Android. Empacotamento em loja continua fora.
 2. **HTTPS na rede local da portaria.** Hoje a tela da portaria é HTTP na rede
    do condomínio (o cookie de sessão é `HttpOnly` e `SameSite=Strict`, mas sem
    `Secure`, que exigiria TLS). Resolver isso é instalação, não código: exige
    certificado no servidor do condomínio. Item de implantação (Fase 8).
-3. **Recuperação de senha por e-mail.** Hoje a senha inicial é entregue pela
-   administração, e o §12.4 pede recuperação de conta. Depende de serviço de
-   e-mail, que entra na Fase 7 junto com o push.
+3. ~~**Recuperação de senha por e-mail.**~~ **Feita na Fase 7**, com SMTP
+   próprio e transporte de arquivo no desenvolvimento. Ver
+   [docs/10 §3](10-fase7-seguranca.md).
 4. **Planos, licenças e contratos** no painel da plataforma: o §25 deixa
    cobrança fora da v1; o que ficou é a suspensão, que é o que o produto
    precisa para operar.
-5. **Horário permitido para visitante.** O §12.2 lista isso entre o que o
-   condomínio configura, e ele não existe nem na regra nem na API — veículo de
-   morador tem janela de horário desde a Fase 3, visitante não. Entra com a
-   regra, não com a tela: é decisão de acesso, e por isso vai para a Fase 7
-   junto com o resto do §19.
+5. ~~**Horário permitido para visitante.**~~ **Feito na Fase 7**:
+   `horariosDeVisitante` na configuração do condomínio, aplicado na regra, só
+   na ENTRADA (visitante que já está dentro sai a qualquer hora). Vazio é o
+   padrão. Ver [docs/10 §3.1](10-fase7-seguranca.md).
 6. **Teste com gente de verdade.** A tela da portaria foi feita para quem tem
    pouca familiaridade com tecnologia; se ela cumpre isso, só se descobre com
    um porteiro na frente dela. Fase 8.

@@ -52,11 +52,26 @@ export const respostaSchema = z.object({
 // --- Cadastros (o que a nuvem entrega ao servidor local) ---------------------
 
 /** Configuração que o servidor local precisa para decidir. */
+export const janelaDeHorarioSchema = z.object({
+  dias: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+  inicio: z.number().int().min(0).max(1439),
+  fim: z.number().int().min(0).max(1440),
+});
+
 export const configuracaoLocalSchema = z.object({
   /** Por quantos dias o servidor local pode decidir sem sincronizar. */
   diasMaximosSemSincronizar: z.number().int().min(1).max(30),
   visitantesPermitidos: z.boolean(),
   vagasDeVisitante: z.number().int().min(0).max(10_000),
+  /**
+   * Horários em que visitante pode ENTRAR (§12.2: "horários permitidos").
+   *
+   * Vazio = qualquer horário, que é o padrão: a maioria dos condomínios não
+   * quer essa restrição, e ligá-la sozinha trancaria visitante na madrugada
+   * sem ninguém ter pedido. Vale só para a ENTRADA — visitante que já está
+   * dentro sai a qualquer hora, senão o portão prenderia gente lá dentro.
+   */
+  horariosDeVisitante: z.array(janelaDeHorarioSchema).max(14),
   minutosDoModoEmergencia: z.number().int().min(5).max(120),
   limitesDeConfianca: z
     .object({ alta: z.number().min(0).max(1), media: z.number().min(0).max(1) })
@@ -104,12 +119,6 @@ export type ConfiguracaoLocal = z.infer<typeof configuracaoLocalSchema>;
 export const CATEGORIAS = ['CARRO', 'MOTO', 'UTILITARIO', 'CAMINHAO', 'ONIBUS'] as const;
 const categoria = z.enum(CATEGORIAS);
 const placa = z.string().regex(/^[A-Z]{3}[0-9][A-Z][0-9]{2}$/, 'placa canônica (Mercosul)');
-
-export const janelaDeHorarioSchema = z.object({
-  dias: z.array(z.number().int().min(0).max(6)).min(1).max(7),
-  inicio: z.number().int().min(0).max(1439),
-  fim: z.number().int().min(0).max(1440),
-});
 
 export const veiculoDoPacoteSchema = z.object({
   id: uuid,

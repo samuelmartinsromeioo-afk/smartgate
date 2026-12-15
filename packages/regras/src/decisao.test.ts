@@ -54,6 +54,7 @@ const base = (o: Partial<EntradaDaDecisao> = {}): EntradaDaDecisao => ({
     saidaLivre: true,
     visitantesPermitidos: true,
     vagasDeVisitante: 5,
+    horariosDeVisitante: [],
   },
   ...o,
 });
@@ -168,6 +169,50 @@ describe('visitante', () => {
 
   it('sem vaga vai para a portaria', () => {
     expect(codigos(visita({ visitantesDentro: 5 }))).toContain('SEM_VAGA_DE_VISITANTE');
+  });
+
+  // §12.2: o condomínio pode restringir o horário em que visitante entra.
+  describe('horário permitido para visitante (§12.2)', () => {
+    /** Dias úteis, das 8h às 20h. */
+    const comercial = [{ dias: [1, 2, 3, 4, 5], inicio: 8 * 60, fim: 20 * 60 }];
+    const comHorario = (o: Partial<EntradaDaDecisao> = {}) =>
+      visita({ configuracao: { ...base().configuracao, horariosDeVisitante: comercial }, ...o });
+
+    it('vazio é o padrão e não restringe nada', () => {
+      // A quinta-feira às 3h da manhã passa, porque ninguém configurou nada.
+      expect(decidirAcesso(visita({ horaLocal: { diaDaSemana: 4, minutos: 3 * 60 } })).acao).toBe('ABRIR');
+    });
+
+    it('dentro da janela, abre', () => {
+      expect(decidirAcesso(comHorario({ horaLocal: { diaDaSemana: 4, minutos: 14 * 60 } })).acao).toBe('ABRIR');
+    });
+
+    it('fora da janela, NEGA — não manda para a portaria', () => {
+      const r = decidirAcesso(comHorario({ horaLocal: { diaDaSemana: 4, minutos: 23 * 60 } }));
+      // Negar, e não consultar: o condomínio que configurou o horário tirou
+      // essa decisão da portaria de propósito.
+      expect(r.acao).toBe('NEGAR');
+      expect(r.motivos.map((m) => m.codigo)).toContain('FORA_DO_HORARIO');
+    });
+
+    it('fora do dia da semana também nega', () => {
+      // Domingo (0) não está na janela de dias úteis.
+      expect(decidirAcesso(comHorario({ horaLocal: { diaDaSemana: 0, minutos: 14 * 60 } })).acao).toBe('NEGAR');
+    });
+
+    it('a SAÍDA não é restringida: visitante dentro sai a qualquer hora', () => {
+      // Se a saída também fechasse, o portão prenderia gente lá dentro quando
+      // a janela terminasse — o pior resultado possível num sistema de acesso.
+      const r = decidirAcesso(comHorario({ sentido: 'SAIDA', horaLocal: { diaDaSemana: 0, minutos: 3 * 60 } }));
+      expect(r.motivos.map((m) => m.codigo)).not.toContain('FORA_DO_HORARIO');
+    });
+
+    it('a mensagem do horário não contém placa', () => {
+      const r = decidirAcesso(comHorario({ horaLocal: { diaDaSemana: 0, minutos: 3 * 60 } }));
+      for (const motivo of r.motivos) {
+        expect(motivo.mensagem).not.toMatch(/[A-Z]{3}[-\s]?(?:[0-9]{4}|[0-9][A-Z][0-9]{2})/);
+      }
+    });
   });
 
   it('condomínio sem visitantes de carro nega', () => {

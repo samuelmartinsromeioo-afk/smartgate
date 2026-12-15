@@ -126,6 +126,10 @@ export function decidirComPacote(
       saidaLivre: cfg?.saidaLivre ?? true,
       visitantesPermitidos: cfg?.visitantesPermitidos ?? false,
       vagasDeVisitante: cfg?.vagasDeVisitante ?? 0,
+      // Sem pacote ainda: vazio, ou seja, sem restrição de horário. Fechar por
+      // omissão trancaria visitante por falta de informação, e não por decisão
+      // do condomínio.
+      horariosDeVisitante: cfg?.horariosDeVisitante ?? [],
     },
   });
 
