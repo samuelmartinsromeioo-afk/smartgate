@@ -160,8 +160,10 @@ export const api = {
   marcarLido: (id: string) => pedir<unknown>(`eu/notificacoes/${id}/lida`, { metodo: 'POST' }),
   preferencias: () => pedir<Preferencias>('eu/preferencias'),
   salvarPreferencias: (p: Preferencias) => pedir<Preferencias>('eu/preferencias', { metodo: 'PUT', corpo: p }),
-  registrarAparelho: (token: string) =>
-    pedir<unknown>('eu/dispositivos', { metodo: 'POST', corpo: { plataforma: 'WEB', token } }),
+  chaveDePush: () => pedir<{ chave: string | null }>('eu/push/chave'),
+  registrarAparelho: (inscricao: { token: string; p256dh: string; auth: string }) =>
+    pedir<unknown>('eu/dispositivos', { metodo: 'POST', corpo: { plataforma: 'WEB', ...inscricao } }),
+  esquecerAparelho: (token: string) => pedir<unknown>('eu/dispositivos', { metodo: 'DELETE', corpo: { token } }),
 
   veiculos: (c: string) => pedir<MeuVeiculo[]>(`condominios/${c}/veiculos`),
   criarVeiculo: (c: string, corpo: Record<string, unknown>) => pedir<MeuVeiculo>(`condominios/${c}/veiculos`, { metodo: 'POST', corpo }),

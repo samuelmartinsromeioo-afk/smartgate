@@ -14,8 +14,10 @@
  *
  * Pré-requisito: API rodando. Uso: npx tsx --env-file=.env scripts/e2e/verifica-fase7.ts
  */
-import { randomUUID } from 'node:crypto';
+import { createECDH, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 
 import { totpCode } from '../../apps/api/src/modulos/auth/totp.js';
@@ -696,7 +698,137 @@ async function main(): Promise<void> {
   confere('e a sessão de quem trocou continua de pé', continuaLogado.status === 200, { status: continuaLogado.status });
 
   // =========================================================================
-  secao('13. Vazamento em mensagem de erro');
+  secao('13. Push: o que sai no ar');
+  // =========================================================================
+  //
+  // Sobe um serviço de push DE MENTIRA e registra um aparelho apontando para
+  // ele. O que se mede não é "chegou": é o que chega. O corpo tem de estar
+  // cifrado (o serviço de push é um intermediário que não pode ler nada) e o
+  // pedido tem de vir assinado com VAPID.
+
+  const recebidos: { corpo: Buffer; cabecalhos: Record<string, string> }[] = [];
+  const servicoDePushFalso = createServer((req, res) => {
+    const pedacos: Buffer[] = [];
+    req.on('data', (p: Buffer) => pedacos.push(p));
+    req.on('end', () => {
+      recebidos.push({
+        corpo: Buffer.concat(pedacos),
+        cabecalhos: Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)])),
+      });
+      res.writeHead(201).end();
+    });
+  });
+  await new Promise<void>((pronto) => servicoDePushFalso.listen(0, '127.0.0.1', pronto));
+  const portaDoPush = (servicoDePushFalso.address() as AddressInfo).port;
+
+  try {
+    const chaveDePush = await http('GET', '/eu/push/chave', undefined, morador1.acesso);
+    confere('a API entrega a chave pública do push', chaveDePush.status === 200, chaveDePush.corpo);
+
+    if (chaveDePush.corpo.chave == null) {
+      console.log('  … sem VAPID no ambiente: o push está desligado e o resto da seção não se aplica');
+    } else {
+      const publica = Buffer.from(chaveDePush.corpo.chave as string, 'base64url');
+      confere('a chave pública é um ponto P-256 não comprimido', publica.length === 65 && publica[0] === 0x04, publica.length);
+
+      // Um aparelho WEB sem as chaves da inscrição é recusado: sem elas não há
+      // como cifrar, e sem cifrar não se manda nada.
+      const semChaves = await http('POST', '/eu/dispositivos', { plataforma: 'WEB', token: `https://127.0.0.1:${portaDoPush}/sem-chaves` }, morador1.acesso);
+      confere('aparelho WEB sem p256dh/auth → recusado', semChaves.status === 400 && semChaves.corpo.codigo === 'INSCRICAO_INCOMPLETA', semChaves.corpo);
+
+      // Um par P-256 de mentira faz o papel do aparelho.
+      const aparelho = createECDH('prime256v1');
+      aparelho.generateKeys();
+      const endpoint = `http://127.0.0.1:${portaDoPush}/push/${sufixo}`;
+      const registrou = await http(
+        'POST',
+        '/eu/dispositivos',
+        {
+          plataforma: 'WEB',
+          token: endpoint,
+          p256dh: aparelho.getPublicKey('base64url'),
+          auth: randomBytes(16).toString('base64url'),
+        },
+        morador1.acesso,
+      );
+      confere('aparelho WEB com inscrição completa é registrado', registrou.status === 201 || registrou.status === 200, registrou.corpo);
+
+      // Um aviso para este morador, posto direto na caixa.
+      await comoPlataforma((tx) =>
+        tx.notificacao.create({
+          data: {
+            condominioId: cA.id,
+            usuarioId: morador1.usuarioId,
+            tipo: 'VISITANTE_PASSOU',
+            prioridade: 'ALTA',
+            titulo: 'Seu visitante chegou',
+            corpo: 'Alguém que você liberou entrou pelo portão social.',
+          },
+        }),
+      );
+
+      const empurrou = await http('POST', '/plataforma/manutencao/push', {}, superToken);
+      confere('o envio reporta pelo menos uma entrega', empurrou.status === 200 && (empurrou.corpo.enviados as number) >= 1, empurrou.corpo);
+      confere('o serviço de push recebeu o pedido', recebidos.length >= 1, recebidos.length);
+
+      const entrega = recebidos[recebidos.length - 1];
+      if (entrega != null) {
+        confere('o corpo vai como aes128gcm', entrega.cabecalhos['content-encoding'] === 'aes128gcm', entrega.cabecalhos['content-encoding']);
+        confere('o pedido vai assinado com VAPID', (entrega.cabecalhos.authorization ?? '').startsWith('vapid t='), (entrega.cabecalhos.authorization ?? '').slice(0, 20));
+        confere('a chave pública do servidor viaja no cabeçalho', (entrega.cabecalhos.authorization ?? '').includes(`k=${chaveDePush.corpo.chave}`));
+        confere('aviso de prioridade ALTA vai com urgency high', entrega.cabecalhos.urgency === 'high', entrega.cabecalhos.urgency);
+
+        // O que o serviço de push vê é ruído. Nada do texto aparece.
+        const comoTexto = entrega.corpo.toString('latin1');
+        confere('o título NÃO aparece no corpo', !comoTexto.includes('visitante') && !comoTexto.includes('Seu visitante'));
+        confere('o corpo tem o cabeçalho de 86 bytes do RFC 8291', entrega.corpo.length > 86 && entrega.corpo.readUInt32BE(16) === 4096, {
+          tamanho: entrega.corpo.length,
+          registro: entrega.corpo.length > 20 ? entrega.corpo.readUInt32BE(16) : null,
+        });
+
+        // O mesmo aviso não sai duas vezes.
+        const antes = recebidos.length;
+        const deNovo = await http('POST', '/plataforma/manutencao/push', {}, superToken);
+        confere('o mesmo aviso não é empurrado de novo', recebidos.length === antes && deNovo.corpo.enviados === 0, {
+          antes,
+          depois: recebidos.length,
+          corpo: deNovo.corpo,
+        });
+      }
+
+      // Inscrição morta (404/410) faz o aparelho ser esquecido, em vez de a API
+      // ficar tentando para sempre.
+      const morto = createServer((_req, res) => res.writeHead(410).end());
+      await new Promise<void>((pronto) => morto.listen(0, '127.0.0.1', pronto));
+      const portaMorta = (morto.address() as AddressInfo).port;
+      try {
+        const aparelhoMorto = createECDH('prime256v1');
+        aparelhoMorto.generateKeys();
+        const enderecoMorto = `http://127.0.0.1:${portaMorta}/push/${sufixo}`;
+        await http(
+          'POST',
+          '/eu/dispositivos',
+          { plataforma: 'WEB', token: enderecoMorto, p256dh: aparelhoMorto.getPublicKey('base64url'), auth: randomBytes(16).toString('base64url') },
+          morador2.acesso,
+        );
+        await comoPlataforma((tx) =>
+          tx.notificacao.create({
+            data: { condominioId: cA.id, usuarioId: morador2.usuarioId, tipo: 'E2E', titulo: 'Para o aparelho morto', corpo: 'nada' },
+          }),
+        );
+        await http('POST', '/plataforma/manutencao/push', {}, superToken);
+        const aindaRegistrado = await comoPlataforma((tx) => tx.dispositivo.findUnique({ where: { token: enderecoMorto } }));
+        confere('aparelho que respondeu 410 é esquecido', aindaRegistrado == null, aindaRegistrado);
+      } finally {
+        await new Promise<void>((pronto) => morto.close(() => pronto()));
+      }
+    }
+  } finally {
+    await new Promise<void>((pronto) => servicoDePushFalso.close(() => pronto()));
+  }
+
+  // =========================================================================
+  secao('14. Vazamento em mensagem de erro');
   // =========================================================================
 
   const senhaErrada = await entrarCru({ email: sindicoA.email, senha: 'senha-errada-de-proposito' });

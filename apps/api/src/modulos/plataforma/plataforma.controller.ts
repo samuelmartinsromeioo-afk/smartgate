@@ -9,6 +9,7 @@ import { BancoService, type Tx } from '../../nucleo/banco/banco.service.js';
 import { PapeisDaPlataforma, UsuarioAtual, type UsuarioAutenticado } from '../../nucleo/http/guardas.js';
 import { validar } from '../../nucleo/http/validar.js';
 import { hashPassword } from '../auth/password.js';
+import { PushService } from '../avisos/push.service.js';
 import { AvisosService } from '../condominio/avisos.service.js';
 import { RetencaoService } from '../condominio/retencao.service.js';
 import { SyncHub } from '../sync/sync.hub.js';
@@ -46,6 +47,7 @@ export class PlataformaController {
     private readonly hub: SyncHub,
     private readonly retencao: RetencaoService,
     private readonly avisos: AvisosService,
+    private readonly push: PushService,
   ) {}
 
   /**
@@ -148,6 +150,17 @@ export class PlataformaController {
   @HttpCode(200)
   async rodarAvisos() {
     return { enviados: await this.avisos.executar() };
+  }
+
+  /**
+   * Empurra agora os avisos que ainda não saíram por push (o envio roda
+   * sozinho a cada 10 s). Serve para destravar uma fila depois de o serviço de
+   * push voltar, e é por onde o teste ponta a ponta confere a entrega.
+   */
+  @Post('manutencao/push')
+  @HttpCode(200)
+  async rodarPush() {
+    return { ligado: this.push.ligado, ...(await this.push.empurrarPendentes()) };
   }
 
   @Post('condominios')

@@ -1,9 +1,10 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 
 import { BancoService } from '../../nucleo/banco/banco.service.js';
 import { UsuarioAtual, type UsuarioAutenticado } from '../../nucleo/http/guardas.js';
 import { validar } from '../../nucleo/http/validar.js';
+import { PushService } from '../avisos/push.service.js';
 import { AVISOS_OPCIONAIS } from './notificacoes.js';
 
 const filtroSchema = z.object({ naoLidas: z.enum(['true', 'false']).optional() });
@@ -15,8 +16,19 @@ const preferenciasSchema = z.object(
 
 const dispositivoSchema = z.object({
   plataforma: z.enum(['ANDROID', 'IOS', 'WEB']),
-  /** Token do serviço de push. Só vale lá; não identifica a pessoa fora dele. */
+  /**
+   * Identificador do aparelho no serviço de push. Em Web Push é a URL do
+   * `endpoint` que o navegador devolveu; em FCM/APNs, o token do serviço. Só
+   * vale lá dentro; não identifica a pessoa fora dele.
+   */
   token: z.string().min(20).max(500),
+  /**
+   * Chaves do Web Push (RFC 8291), como vêm de `PushSubscription.toJSON()`.
+   * Sem elas não dá para cifrar, e sem cifrar não se manda nada: a mensagem é
+   * fim a fim entre a API e o aparelho.
+   */
+  p256dh: z.string().min(80).max(200).optional(),
+  auth: z.string().min(16).max(40).optional(),
 });
 
 /**
@@ -25,7 +37,10 @@ const dispositivoSchema = z.object({
  */
 @Controller('eu')
 export class EuController {
-  constructor(private readonly banco: BancoService) {}
+  constructor(
+    private readonly banco: BancoService,
+    private readonly push: PushService,
+  ) {}
 
   @Get('condominios')
   condominios(@UsuarioAtual() u: UsuarioAutenticado) {
@@ -90,18 +105,42 @@ export class EuController {
   }
 
   /**
-   * Registra o aparelho para aviso por push. O envio é da Fase 7; o registro
-   * fica aqui para o aparelho já ser conhecido quando ele entrar.
+   * Chave pública do servidor para o navegador criar a inscrição de push.
+   *
+   * Pública mesmo: ela vai dentro de toda inscrição e não dá acesso a nada.
+   * `null` quando o push não está configurado — o aplicativo então nem pede
+   * permissão de notificação, em vez de pedir e não entregar nada.
    */
+  @Get('push/chave')
+  chaveDePush() {
+    return { chave: this.push.chavePublica };
+  }
+
+  /** Registra o aparelho para aviso por push. */
   @Post('dispositivos')
   registrarDispositivo(@Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado) {
     const d = validar(dispositivoSchema, corpo);
+    if (d.plataforma === 'WEB' && (d.p256dh == null || d.auth == null)) {
+      throw new BadRequestException({
+        codigo: 'INSCRICAO_INCOMPLETA',
+        mensagem: 'Um aparelho WEB precisa das chaves p256dh e auth da inscrição.',
+      });
+    }
     return this.banco.comPlataforma('registrar o próprio aparelho', async (tx) => {
-      // O mesmo token pode trocar de dono (celular que mudou de pessoa).
+      // O mesmo aparelho pode trocar de dono (celular que mudou de pessoa), e
+      // as chaves mudam quando o navegador renova a inscrição.
+      const dados = {
+        usuarioId: u.id,
+        plataforma: d.plataforma,
+        chaveP256dh: d.p256dh ?? null,
+        chaveAuth: d.auth ?? null,
+        falhas: 0,
+        ultimoUsoEm: new Date(),
+      };
       const r = await tx.dispositivo.upsert({
         where: { token: d.token },
-        create: { usuarioId: u.id, plataforma: d.plataforma, token: d.token, ultimoUsoEm: new Date() },
-        update: { usuarioId: u.id, plataforma: d.plataforma, ultimoUsoEm: new Date() },
+        create: { ...dados, token: d.token },
+        update: dados,
         select: { id: true, plataforma: true, criadoEm: true },
       });
       return r;

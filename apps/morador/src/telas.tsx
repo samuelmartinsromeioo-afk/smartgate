@@ -23,6 +23,7 @@ import {
   type UnidadeDoMorador,
   api,
 } from './api.js';
+import { type EstadoDoPush, desligar, estado, ligar, reagirATrocaDeInscricao, registrarTrabalhador } from './push.js';
 import { Aviso, Botao, Campo, Cartao, Escolha, type Gravidade, Selo, Vazio, dataEHora, placaLegivel } from './comum.js';
 
 export function useDados<T>(carregar: () => Promise<T>): { dados: T | null; erro: string | null; recarregar: () => void } {
@@ -459,6 +460,59 @@ const NOMES_DOS_AVISOS: Record<string, string> = {
   OPERACAO_MANUAL: 'Quando a portaria abrir o portão manualmente',
 };
 
+/**
+ * Por que o aviso no aparelho tem um cartão só para ele: ligar depende de três
+ * coisas fora do nosso controle (origem segura, trabalhador de serviço,
+ * permissão do navegador) e cada uma falha de um jeito diferente. Um botão que
+ * às vezes não faz nada e não explica o porquê é pior do que não ter botão —
+ * então cada estado tem a sua frase.
+ */
+function AvisoNoAparelho() {
+  const [estadoDoPush, setEstadoDoPush] = useState<EstadoDoPush | null>(null);
+  const [mexendo, setMexendo] = useState(false);
+
+  const atualizar = useCallback(() => {
+    void estado().then(setEstadoDoPush);
+  }, []);
+  useEffect(() => {
+    void registrarTrabalhador().then(atualizar);
+    reagirATrocaDeInscricao(() => void ligar().then(setEstadoDoPush));
+  }, [atualizar]);
+
+  if (estadoDoPush == null) return null;
+
+  const frases: Record<EstadoDoPush, string> = {
+    LIGADO: 'Este aparelho recebe aviso mesmo com o aplicativo fechado.',
+    DESLIGADO: 'Ligue para receber aviso neste aparelho mesmo com o aplicativo fechado.',
+    NEGADO:
+      'Você bloqueou as notificações deste site no navegador. Para voltar a receber, libere nas configurações do navegador e volte aqui.',
+    SEM_CHAVE: 'O aviso no aparelho ainda não foi configurado pela administração. Os avisos continuam aparecendo aqui na lista.',
+    INDISPONIVEL:
+      'Este navegador não entrega aviso no aparelho por uma conexão sem HTTPS. Os avisos continuam aparecendo aqui na lista.',
+  };
+
+  return (
+    <Cartao titulo="Aviso neste aparelho">
+      <p className="fraco">{frases[estadoDoPush]}</p>
+      {estadoDoPush === 'LIGADO' || estadoDoPush === 'DESLIGADO' ? (
+        <Botao
+          desabilitado={mexendo}
+          aoClicar={async () => {
+            setMexendo(true);
+            try {
+              setEstadoDoPush(estadoDoPush === 'LIGADO' ? await desligar() : await ligar());
+            } finally {
+              setMexendo(false);
+            }
+          }}
+        >
+          {estadoDoPush === 'LIGADO' ? 'Desligar neste aparelho' : 'Ligar neste aparelho'}
+        </Botao>
+      ) : null}
+    </Cartao>
+  );
+}
+
 export function Avisos() {
   const { dados, erro, recarregar } = useDados<AvisoDaCaixa[]>(useCallback(() => api.avisos(), []));
   const preferencias = useDados<Preferencias>(useCallback(() => api.preferencias(), []));
@@ -466,6 +520,8 @@ export function Avisos() {
 
   return (
     <>
+      <AvisoNoAparelho />
+
       <Cartao titulo="O que eu quero receber">
         <p className="fraco">
           Avisos de emergência, de possível placa clonada e de falha de equipamento não aparecem aqui: eles sempre

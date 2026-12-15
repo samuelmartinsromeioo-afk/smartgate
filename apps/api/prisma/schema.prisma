@@ -106,7 +106,19 @@ model Dispositivo {
   usuarioId   String    @map("user_id") @db.Uuid
   /// ANDROID | IOS | WEB
   plataforma  String
+  /// Identificador do aparelho no serviço de push. Em Web Push é a própria URL
+  /// do `endpoint`; em FCM/APNs será o token do serviço.
   token       String    @unique
+  /// Chave pública P-256 do aparelho (Web Push, RFC 8291). Sem ela não dá para
+  /// cifrar: a mensagem é fim a fim entre a API e o aparelho, e o serviço de
+  /// push no meio repassa bytes que não consegue ler.
+  chaveP256dh String?   @map("chave_p256dh")
+  /// Segredo de 16 bytes que o aparelho gerou, também do Web Push.
+  chaveAuth   String?   @map("chave_auth")
+  /// Quantas entregas seguidas falharam. O serviço de push responde 404 ou 410
+  /// quando a inscrição morreu (app desinstalado, permissão revogada); aí o
+  /// registro é apagado em vez de ficar tentando para sempre.
+  falhas      Int       @default(0)
   criadoEm    DateTime  @default(now()) @map("criado_em") @db.Timestamptz(3)
   ultimoUsoEm DateTime? @map("ultimo_uso_em") @db.Timestamptz(3)
 
@@ -539,8 +551,12 @@ model Notificacao {
   dados        Json      @default("{}")
   criadaEm     DateTime  @default(now()) @map("criada_em") @db.Timestamptz(3)
   lidaEm       DateTime? @map("lida_em") @db.Timestamptz(3)
+  /// Quando o push saiu. Nulo = ainda na fila. É o que impede o mesmo aviso de
+  /// ser empurrado duas vezes se o envio rodar de novo.
+  empurradaEm  DateTime? @map("empurrada_em") @db.Timestamptz(3)
 
   @@index([usuarioId, criadaEm])
+  @@index([empurradaEm, criadaEm])
   @@index([condominioId, criadaEm])
   @@map("notifications")
 }

@@ -1,7 +1,7 @@
 // Gera o .env de um ambiente com segredos novos. Não imprime nenhum segredo.
 // Uso: BANCO_BASE="postgresql://usuario:senha@host:5432" node scripts/gerar-env.mjs [arquivo]
 import { existsSync, writeFileSync } from 'node:fs';
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createECDH, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { join, sep } from 'node:path';
 
 const arquivo = process.argv[2] ?? '.env';
@@ -15,6 +15,12 @@ if (!base) {
   process.exit(1);
 }
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+// Par de chaves VAPID do Web Push (P-256). Gerado UMA vez: a chave pública
+// fica dentro de toda inscrição que os navegadores já criaram, então trocá-la
+// obriga todo mundo a registrar o aparelho de novo.
+const vapid = createECDH('prime256v1');
+vapid.generateKeys();
+
 const linhas = [
   '# Gerado por scripts/gerar-env.mjs. NUNCA versionar.',
   'NODE_ENV=development',
@@ -64,6 +70,13 @@ const linhas = [
   '# SMTP_USUARIO=',
   '# SMTP_SENHA=',
   '# EMAIL_REMETENTE=SmartGate <nao-responda@seu-dominio>',
+  '# --- Push do aplicativo do morador (Fase 7) ---',
+  '# Chaves VAPID (RFC 8292). A pública vai para o navegador dentro de cada',
+  '# inscrição; trocar o par invalida todas as inscrições existentes.',
+  `VAPID_PUBLICA=${vapid.getPublicKey('base64url')}`,
+  `VAPID_PRIVADA=${vapid.getPrivateKey('base64url')}`,
+  '# Contato que o serviço de push usa se este servidor se comportar mal.',
+  'VAPID_CONTATO=mailto:suporte@smartgate.local',
   '',
 ];
 writeFileSync(arquivo, linhas.join('\n'), { mode: 0o600 });

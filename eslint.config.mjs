@@ -16,6 +16,15 @@ export default tseslint.config(
     },
   },
   { files: ['**/*.ts', '**/*.tsx'], rules: { 'no-undef': 'off' } },
+  {
+    // Trabalhador de serviço: roda num escopo próprio, onde `self`, `caches` e
+    // `clients` existem e `window` não. É JavaScript puro de propósito — o
+    // navegador o carrega direto, sem passar pelo empacotador.
+    files: ['apps/morador/public/sw.js'],
+    languageOptions: {
+      globals: { self: 'readonly', caches: 'readonly', clients: 'readonly', fetch: 'readonly', Response: 'readonly', Request: 'readonly' },
+    },
+  },
   // Telas: as regras de hook pegam bug de verdade (dependência esquecida que
   // congela o estado, hook dentro de condição). Erro, não aviso.
   {
