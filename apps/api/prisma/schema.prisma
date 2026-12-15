@@ -91,6 +91,7 @@ model Usuario {
   sessoes          Sessao[]
   moradias         Morador[]
   dispositivos     Dispositivo[]
+  recuperacoes     PedidoDeRecuperacao[]
 
   @@map("users")
 }
@@ -137,6 +138,33 @@ model SenhaDaPortaria {
 
   @@id([usuarioId, condominioId])
   @@map("gatehouse_passwords")
+}
+
+/**
+ * Pedido de recuperação de senha.
+ * Guardado só como HASH do token: quem obtiver o banco não consegue redefinir
+ * a senha de ninguém. Uso único, validade curta, e o pedido anterior da mesma
+ * pessoa é invalidado quando outro é feito — assim um e-mail antigo, que ficou
+ * numa caixa de entrada esquecida, deixa de servir.
+ * Quem tem MFA ativo precisa do código do autenticador TAMBÉM na redefinição:
+ * sem isso, quem tomasse a caixa de e-mail da síndica contornaria o segundo
+ * fator inteiro, e o MFA obrigatório do §14 viraria enfeite.
+ */
+model PedidoDeRecuperacao {
+  id        String    @id @default(uuid()) @db.Uuid
+  usuarioId String    @map("user_id") @db.Uuid
+  /// SHA-256 do token enviado por e-mail; o token em si nunca é guardado.
+  tokenHash String    @unique @map("token_hash")
+  expiraEm  DateTime  @map("expira_em") @db.Timestamptz(3)
+  usadoEm   DateTime? @map("usado_em") @db.Timestamptz(3)
+  /// De onde o pedido partiu, para a detecção de abuso (§14).
+  ip        String?
+  criadoEm  DateTime  @default(now()) @map("criado_em") @db.Timestamptz(3)
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId, criadoEm])
+  @@map("password_resets")
 }
 
 model PapelDoUsuario {

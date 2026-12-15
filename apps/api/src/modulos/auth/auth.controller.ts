@@ -5,12 +5,30 @@ import { z } from 'zod';
 import { Limite, Publico, UsuarioAtual, type UsuarioAutenticado } from '../../nucleo/http/guardas.js';
 import { validar } from '../../nucleo/http/validar.js';
 import { AuthService } from './auth.service.js';
+import { RecuperacaoService } from './recuperacao.service.js';
 
 const entrarSchema = z.object({ email: z.email().max(200), senha: z.string().min(1).max(1024) });
 const desafioSchema = z.object({ desafio: z.string().min(10).max(2000) });
 const codigoSchema = desafioSchema.extend({ codigo: z.string().min(6).max(20) });
 // A renovação pode vir no corpo (CLI, teste) ou no cookie (navegador).
 const renovarSchema = z.object({ renovacao: z.string().min(20).max(200).optional() });
+const recuperarSchema = z.object({ email: z.email().max(200) });
+const redefinirSchema = z.object({
+  token: z.string().min(20).max(200),
+  senha: z.string().min(1).max(1024),
+  /** Só para quem tem MFA: código do autenticador ou de recuperação. */
+  codigo: z.string().min(6).max(20).optional(),
+});
+const trocarSenhaSchema = z.object({ senhaAtual: z.string().min(1).max(1024), senhaNova: z.string().min(1).max(1024) });
+
+/**
+ * Endereço do painel, para montar o link do e-mail de recuperação.
+ *
+ * Vem do ambiente e nunca do cabeçalho `Host` do pedido: confiar no Host
+ * deixaria qualquer um mandar um e-mail de recuperação de verdade, com token
+ * de verdade, apontando para o site dele.
+ */
+const enderecoDoPainel = () => process.env.ENDERECO_DO_PAINEL ?? 'http://localhost:4000';
 
 /**
  * Cookie da renovação, para o painel no navegador.
@@ -18,7 +36,7 @@ const renovarSchema = z.object({ renovacao: z.string().min(20).max(200).optional
  * Por que cookie e não `localStorage`: um token de 30 dias em
  * `localStorage` é legível por qualquer script que entre na página, e o
  * painel administra o acesso às casas das pessoas. `HttpOnly` tira o token
- * do alcance de script; `SameSite=Lax` impede que outro site o use num POST;
+ * do alcance de script; `SameSite=Strict` impede que outro site o use num POST;
  * e o caminho restrito faz o cookie nem ser enviado no resto da API — ele só
  * existe para renovar.
  *
@@ -32,7 +50,11 @@ const DIAS_DO_COOKIE = 30;
 function guardarRenovacao(res: Response, renovacao: string): void {
   res.cookie(COOKIE_DA_RENOVACAO, renovacao, {
     httpOnly: true,
-    sameSite: 'lax',
+    // Strict, não lax: a única rota que aceita este cookie é POST /auth/renovar,
+    // e ela é sempre chamada pela própria tela, por fetch de mesma origem. Com
+    // lax, um site de terceiro ainda conseguiria fazer o navegador girar a
+    // sessão de quem estivesse logado; com strict, nem isso.
+    sameSite: 'strict',
     secure: process.env.NODE_ENV === 'production',
     path: '/auth',
     maxAge: DIAS_DO_COOKIE * 24 * 3_600_000,
@@ -49,7 +71,10 @@ const contexto = (req: Request) => ({ ip: req.ip ?? null, agente: req.headers['u
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly recuperacao: RecuperacaoService,
+  ) {}
 
   @Publico()
   // Por IP. Cada conta, além disso, bloqueia após 5 erros (AuthService).
@@ -111,6 +136,43 @@ export class AuthController {
   async sair(@UsuarioAtual() u: UsuarioAutenticado, @Res({ passthrough: true }) res: Response): Promise<void> {
     await this.auth.sair(u.sessaoId);
     res.clearCookie(COOKIE_DA_RENOVACAO, { path: '/auth' });
+  }
+
+  /**
+   * Começa a recuperação de senha. Responde 204 SEMPRE — inclusive para
+   * endereço sem conta —, senão a rota viraria um verificador de quem mora no
+   * condomínio.
+   */
+  @Publico()
+  @Limite(5, 60_000)
+  @Post('recuperar')
+  @HttpCode(204)
+  async recuperar(@Body() corpo: unknown, @Req() req: Request): Promise<void> {
+    const d = validar(recuperarSchema, corpo);
+    await this.recuperacao.pedir(d.email, req.ip ?? null, enderecoDoPainel());
+  }
+
+  /**
+   * Conclui a recuperação com o token do e-mail. Quem tem MFA precisa também
+   * do código do autenticador: tomar a caixa de e-mail não pode valer por
+   * segundo fator.
+   */
+  @Publico()
+  @Limite(10, 60_000)
+  @Post('redefinir')
+  @HttpCode(200)
+  async redefinir(@Body() corpo: unknown, @Req() req: Request) {
+    const d = validar(redefinirSchema, corpo);
+    return this.recuperacao.redefinir(d.token, d.senha, d.codigo, req.ip ?? null);
+  }
+
+  /** Troca de senha por quem já está logado; exige a senha atual. */
+  @Limite(10, 60_000)
+  @Post('senha')
+  @HttpCode(200)
+  async trocarSenha(@Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado, @Req() req: Request) {
+    const d = validar(trocarSenhaSchema, corpo);
+    return this.recuperacao.trocar(u.id, d.senhaAtual, d.senhaNova, u.sessaoId, req.ip ?? null);
   }
 
   @Get('eu')
