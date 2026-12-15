@@ -2,6 +2,7 @@
 // Uso: BANCO_BASE="postgresql://usuario:senha@host:5432" node scripts/gerar-env.mjs [arquivo]
 import { existsSync, writeFileSync } from 'node:fs';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { join, sep } from 'node:path';
 
 const arquivo = process.argv[2] ?? '.env';
 if (existsSync(arquivo)) {
@@ -46,8 +47,9 @@ const linhas = [
   '# A nuvem serve os painéis em / e o aplicativo do morador em /app.',
   'SITE_DO_PAINEL=apps/web/dist',
   'SITE_DO_APP=apps/morador/dist',
-  '# O servidor local serve a tela da portaria na rede do condomínio.',
-  'SITE_DA_PORTARIA=apps/portaria/dist',
+  '# O servidor local serve a tela da portaria na rede do condomínio. Caminho',
+  '# ABSOLUTO: o agente roda a partir de apps/local, não da raiz do projeto.',
+  `SITE_DA_PORTARIA=${join(process.cwd(), 'apps', 'portaria', 'dist').split(sep).join('/')}`,
   'PORTA_DA_PORTARIA=8081',
   '',
 ];

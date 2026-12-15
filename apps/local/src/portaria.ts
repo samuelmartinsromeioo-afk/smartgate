@@ -87,11 +87,23 @@ export class Portaria {
   }
 
   iniciar(): Promise<void> {
-    return new Promise((resolve) => {
+    return new Promise((pronto) => {
       this.servidor.listen(this.o.porta, this.o.endereco ?? '0.0.0.0', () => {
         this.log(`tela da portaria em http://<ip-do-servidor>:${this.o.porta}`);
-        if (this.o.site == null) this.log('sem pasta do site: só a API da portaria está no ar');
-        resolve();
+        if (this.o.site == null) {
+          this.log('sem pasta do site: só a API da portaria está no ar');
+        } else {
+          // Caminho errado aqui já custou uma depuração: a tela respondia 404
+          // e nada dizia o porquê. Na portaria de um condomínio isso é pior
+          // ainda — ninguém vai ler o código para descobrir. Então o caminho
+          // é conferido na partida e o erro aponta a pasta que foi procurada.
+          const raiz = resolve(this.o.site);
+          if (!existsSync(join(raiz, 'index.html'))) {
+            this.log(`ATENÇÃO: não achei index.html em ${raiz} — a tela vai responder 404.`);
+            this.log('SITE_DA_PORTARIA é relativo à pasta de onde o servidor foi iniciado; use caminho absoluto.');
+          }
+        }
+        pronto();
       });
       // Mantém o SSE vivo através de proxy e de rede ruim.
       this.pulso = setInterval(() => this.avisar('pulso', { em: new Date().toISOString() }), 20_000);

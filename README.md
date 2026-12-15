@@ -70,12 +70,38 @@ As telas são servidas pelos próprios servidores, sem nada a mais para instalar
 SITE_DO_PAINEL=apps/web/dist SITE_DO_APP=apps/morador/dist node --env-file=.env apps/api/dist/main.js
 
 # No condomínio: a tela da portaria, na rede local (porta 8081).
-SITE_DA_PORTARIA=apps/portaria/dist npm run agente -w @sg/local
+# Caminho ABSOLUTO: `npm run -w` entra em apps/local antes de rodar, e um
+# caminho relativo seria procurado a partir de lá.
+SITE_DA_PORTARIA="$PWD/apps/portaria/dist" npm run agente -w @sg/local
 ```
 
 Para desenvolver as telas com recarga automática: `npm run dev -w @sg/portaria`
 (porta 5173), `-w @sg/web` (5174) ou `-w @sg/morador` (5175); cada uma
 encaminha a API para a porta certa.
+
+## Ver as telas com conteúdo (demonstração)
+
+As telas recém-instaladas abrem vazias. `scripts/demo/` monta um condomínio
+fictício para olhar o produto funcionando — **não é teste e não roda na CI**:
+
+```bash
+npx tsx --env-file=.env scripts/demo/popular.ts        # condomínio, moradores, veículos, 2 semanas de histórico
+npx tsx scripts/demo/codigo.ts                        # código do MFA da síndica de demonstração
+npx tsx --env-file=.env scripts/demo/servidor-local.ts # token para inscrever um servidor local
+node scripts/demo/placa-de-rele-falsa.mjs             # portão de mentira na porta 9100, para a portaria ter um portão
+```
+
+A placa falsa responde ao contrato `rele-http` com física simulada (abre em 6 s,
+fica 10 s aberta) e aceita mexer nos sensores à mão:
+
+```bash
+curl "http://127.0.0.1:9100/bancada?laco=1"
+curl "http://127.0.0.1:9100/bancada?fotocelula=INTERROMPIDA"
+curl "http://127.0.0.1:9100/bancada?falha=1"
+```
+
+As senhas ficam no que `popular.ts` imprime. O condomínio chama-se
+"Residencial Jardim das Acácias"; rodar o script de novo refaz o mesmo conjunto.
 
 Com a internet fora, síndico e porteiro operam pelo próprio servidor local
 (`bloquear-placa`, `liberar-placa`, `bloquear-portao`, `registrar-manual`); toda
