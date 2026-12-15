@@ -10,6 +10,7 @@ import { PapeisDaPlataforma, UsuarioAtual, type UsuarioAutenticado } from '../..
 import { validar } from '../../nucleo/http/validar.js';
 import { hashPassword } from '../auth/password.js';
 import { PushService } from '../avisos/push.service.js';
+import { VigilanciaService } from '../vigilancia/vigilancia.service.js';
 import { AvisosService } from '../condominio/avisos.service.js';
 import { RetencaoService } from '../condominio/retencao.service.js';
 import { SyncHub } from '../sync/sync.hub.js';
@@ -48,6 +49,7 @@ export class PlataformaController {
     private readonly retencao: RetencaoService,
     private readonly avisos: AvisosService,
     private readonly push: PushService,
+    private readonly vigilancia: VigilanciaService,
   ) {}
 
   /**
@@ -161,6 +163,16 @@ export class PlataformaController {
   @HttpCode(200)
   async rodarPush() {
     return { ligado: this.push.ligado, ...(await this.push.empurrarPendentes()) };
+  }
+
+  /**
+   * Roda a varredura de segurança agora (ela roda sozinha a cada 5 min) e
+   * devolve os alertas que saíram.
+   */
+  @Post('manutencao/vigilancia')
+  @HttpCode(200)
+  async rodarVigilancia() {
+    return { alertas: await this.vigilancia.varrer() };
   }
 
   @Post('condominios')

@@ -23,6 +23,29 @@ import { type Inscricao, type ParDeChavesVapid, cabecalhoVapid, cifrarParaAparel
  * que empurra.
  */
 
+/**
+ * Placa brasileira dentro de um texto, nos dois formatos.
+ *
+ * O aviso guardado na caixa PODE ter a placa: ele fica atrás do login, e é a
+ * placa do próprio morador. Um push, não: ele aparece na tela bloqueada, à
+ * vista de quem estiver por perto, e o §15 é explícito — "notificações não
+ * mostram a placa completa com a tela bloqueada sem necessidade". Para o
+ * síndico, numa suspeita de clone, a placa é mesmo necessária; mas na tela
+ * bloqueada não, ele abre o aplicativo.
+ */
+const PLACA_NO_TEXTO = /[A-Z]{3}[-\s]?(?:[0-9]{4}|[0-9][A-Z][0-9]{2})/g;
+
+/**
+ * Esconde a placa deixando só os dois últimos caracteres: o dono reconhece
+ * qual dos carros dele é, quem está olhando por cima do ombro não lê a placa.
+ */
+export function esconderPlaca(texto: string): string {
+  return texto.replace(PLACA_NO_TEXTO, (p) => {
+    const limpa = p.replace(/[-\s]/g, '');
+    return `${'•'.repeat(limpa.length - 2)}${limpa.slice(-2)}`;
+  });
+}
+
 /** Quantas falhas seguidas antes de esquecer o aparelho. */
 const FALHAS_ANTES_DE_ESQUECER = 5;
 /** Quantos avisos cada passada empurra, para uma fila represada não travar a API. */
@@ -133,7 +156,13 @@ export class PushService implements OnApplicationBootstrap, OnModuleDestroy {
         if (aparelho.chaveP256dh == null || aparelho.chaveAuth == null) continue;
         const r = await this.enviarUm(
           { endpoint: aparelho.token, p256dh: aparelho.chaveP256dh, auth: aparelho.chaveAuth },
-          { tipo: aviso.tipo, titulo: aviso.titulo, corpo: aviso.corpo, prioridade: aviso.prioridade },
+          {
+            tipo: aviso.tipo,
+            // A placa sai do push, mas continua na caixa: ver `esconderPlaca`.
+            titulo: esconderPlaca(aviso.titulo),
+            corpo: esconderPlaca(aviso.corpo),
+            prioridade: aviso.prioridade,
+          },
         );
         if (r === 'ok') {
           enviados += 1;

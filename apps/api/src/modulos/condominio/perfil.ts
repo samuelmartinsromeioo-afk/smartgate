@@ -18,6 +18,21 @@ export interface Perfil {
   readonly unidades: readonly string[];
 }
 
+/**
+ * "Você não tem papel NESTE condomínio" — distinto de "você não tem permissão
+ * para esta ação".
+ *
+ * Tem classe própria porque é o sinal que a vigilância (§14) procura: tentar
+ * abrir um condomínio alheio não acontece por engano de interface, só por
+ * alguém trocando o id na URL. A resposta ao cliente continua idêntica, para
+ * não dizer ao atacante que ele acertou um alvo interessante.
+ */
+export class SemAcessoAoCondominio extends ForbiddenException {
+  constructor(readonly condominioId: string) {
+    super({ codigo: 'SEM_PERMISSAO', mensagem: 'Você não tem acesso a este condomínio.' });
+  }
+}
+
 export async function carregarPerfil(tx: Tx, u: UsuarioAutenticado, condominioId: string): Promise<Perfil> {
   const papeis = u.papeis.filter((p) => p.condominioId === condominioId).map((p) => p.papel);
   const moradias = papeis.includes('MORADOR')
@@ -35,7 +50,7 @@ export async function carregarPerfil(tx: Tx, u: UsuarioAutenticado, condominioId
     unidades: moradias.map((m) => m.unidadeId),
   };
   if (!perfil.gestao && !perfil.portaria && perfil.unidades.length === 0) {
-    throw new ForbiddenException({ codigo: 'SEM_PERMISSAO', mensagem: 'Você não tem acesso a este condomínio.' });
+    throw new SemAcessoAoCondominio(condominioId);
   }
   return perfil;
 }

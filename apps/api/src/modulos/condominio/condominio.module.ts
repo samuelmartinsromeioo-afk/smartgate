@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { PushService } from '../avisos/push.service.js';
 import { SyncModule } from '../sync/sync.module.js';
+import { VigilanciaModule } from '../vigilancia/vigilancia.module.js';
 import { AvisosService } from './avisos.service.js';
 import { CondominioService } from './condominio.service.js';
 import { EmergenciasController } from './emergencias.controller.js';
@@ -15,7 +16,7 @@ import { VeiculosController } from './veiculos.controller.js';
 import { VisitantesController } from './visitantes.controller.js';
 
 @Module({
-  imports: [SyncModule],
+  imports: [SyncModule, VigilanciaModule],
   controllers: [GestaoController, MoradoresController, VeiculosController, VisitantesController, EmergenciasController, HistoricoController, EuController, PortariaController],
   providers: [CondominioService, RetencaoService, AvisosService, PushService],
   exports: [RetencaoService, AvisosService, PushService],

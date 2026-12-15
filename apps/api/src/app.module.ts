@@ -13,6 +13,7 @@ import { CondominioController } from './modulos/plataforma/condominio.controller
 import { PlataformaController } from './modulos/plataforma/plataforma.controller.js';
 import { CondominioModule } from './modulos/condominio/condominio.module.js';
 import { SyncModule } from './modulos/sync/sync.module.js';
+import { VigilanciaModule } from './modulos/vigilancia/vigilancia.module.js';
 import { SaudeController } from './nucleo/http/saude.controller.js';
 
 export function criarAppModule(config: Config) {
@@ -25,6 +26,7 @@ export function criarAppModule(config: Config) {
       ConfigModule,
       BancoModule,
       SyncModule,
+      VigilanciaModule,
       CondominioModule,
       JwtModule.register({ global: true, secret: config.JWT_SEGREDO, signOptions: { algorithm: 'HS256', issuer: 'smartgate' } }),
     ],

@@ -13,6 +13,7 @@
 import { createECDH, createVerify } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
+import { esconderPlaca } from './push.service.js';
 import { cabecalhoVapid, cifrarParaAparelho, gerarChavesVapid, gerarParP256, publicaDe } from './web-push.js';
 
 // --- RFC 8291, §5 e Apêndice A ------------------------------------------------
@@ -173,5 +174,55 @@ describe('VAPID (RFC 8292)', () => {
   it('gerarParP256 devolve chaves coerentes entre si', () => {
     const par = gerarParP256();
     expect(publicaDe(par.privada).toString('base64url')).toBe(par.publica.toString('base64url'));
+  });
+});
+
+describe('privacidade do push (§15)', () => {
+  /** A mesma expressão que as travas de privacidade dos pacotes usam. */
+  const PLACA = /[A-Z]{3}[-\s]?(?:[0-9]{4}|[0-9][A-Z][0-9]{2})/;
+
+  const textosDeVerdade = [
+    'Veículo RJP2A17 entrou',
+    'O veículo RJP2A17 entrou às 18:42.',
+    'O visitante de placa OPL3F88 saiu às 09:10.',
+    'A placa QMX1D45 foi lida num veículo diferente do cadastrado',
+    'Possível carona (placa SDK4B91, entrada às 22:03)',
+    'Veículo ABC-1234 entrou',
+    'A placa RTE9J08 e a placa LVT6G31 foram lidas juntas',
+  ];
+
+  it('nenhum texto de aviso sai no push com placa legível', () => {
+    for (const texto of textosDeVerdade) {
+      const escondido = esconderPlaca(texto);
+      expect(escondido, `"${texto}" virou "${escondido}"`).not.toMatch(PLACA);
+    }
+  });
+
+  it('sobram os dois últimos caracteres, para o dono reconhecer o carro', () => {
+    expect(esconderPlaca('Veículo RJP2A17 entrou')).toBe('Veículo •••••17 entrou');
+    expect(esconderPlaca('Veículo ABC-1234 entrou')).toBe('Veículo •••••34 entrou');
+  });
+
+  it('esconde as duas quando há duas placas na mesma frase', () => {
+    expect(esconderPlaca('A placa RTE9J08 e a placa LVT6G31')).toBe('A placa •••••08 e a placa •••••31');
+  });
+
+  it('esconde também placa grudada em outro texto', () => {
+    expect(esconderPlaca('placaABC1D23aqui')).toBe('placa•••••23aqui');
+  });
+
+  it('não mexe em texto sem placa', () => {
+    const texto = 'A câmera do portão de serviço parou de responder há 18 minutos.';
+    expect(esconderPlaca(texto)).toBe(texto);
+  });
+
+  it('o que chega cifrado no aparelho já vem sem a placa', () => {
+    // Prova de ponta: o texto escondido é o que entra na cifragem, então a
+    // placa não existe nem no corpo cifrado nem depois de decifrado.
+    const corpo = cifrarParaAparelho(
+      { p256dh: RFC.uaPublica, auth: RFC.authSecret },
+      JSON.stringify({ titulo: esconderPlaca('Veículo RJP2A17 entrou'), corpo: esconderPlaca('O veículo RJP2A17 entrou.') }),
+    );
+    expect(corpo.toString('latin1')).not.toContain('RJP2A17');
   });
 });

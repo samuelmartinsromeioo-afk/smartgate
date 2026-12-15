@@ -828,7 +828,85 @@ async function main(): Promise<void> {
   }
 
   // =========================================================================
-  secao('14. Vazamento em mensagem de erro');
+  secao('14. Detecção e alerta');
+  // =========================================================================
+  //
+  // O §14 lista o que precisa ser PERCEBIDO. Aqui se provoca cada padrão e se
+  // confere que a varredura o encontrou — e, no caso do portão, que ela não
+  // bloqueou nada por conta própria.
+
+  // Enumeração de condomínios: é para isto que o sinal de travessia existe.
+  // O registro é limitado a um por minuto por pessoa+condomínio (senão um
+  // atacante autenticado encheria a auditoria só repetindo o pedido), então
+  // três registros querem dizer três condomínios diferentes, ou três minutos
+  // de insistência no mesmo. Quem enumera id produz o primeiro caso.
+  for (let i = 0; i < 3; i += 1) {
+    await http('GET', `/condominios/${randomUUID()}/veiculos`, undefined, sindicoA.acesso);
+  }
+
+  const varredura = await http('POST', '/plataforma/manutencao/vigilancia', {}, superToken);
+  confere('a varredura de segurança roda', varredura.status === 200 && Array.isArray(varredura.corpo.alertas), varredura.corpo);
+  const tiposAlertados = new Set((varredura.corpo.alertas as { tipo: string }[]).map((a) => a.tipo));
+  confere('ela percebeu as tentativas de abrir condomínio alheio', tiposAlertados.has('TRAVESSIA_ENTRE_CONDOMINIOS'), [...tiposAlertados]);
+
+  // Nenhum alerta pode carregar placa: ele é gravado em claro e pode ir para
+  // uma tela bloqueada (§15).
+  const textoDosAlertas = JSON.stringify(varredura.corpo.alertas);
+  confere('nenhum alerta carrega placa', !/[A-Z]{3}[-\s]?(?:[0-9]{4}|[0-9][A-Z][0-9]{2})/.test(textoDosAlertas), textoDosAlertas.slice(0, 200));
+
+  // O mesmo alerta não se repete dentro da janela de silêncio: alerta repetido
+  // é alerta que a pessoa aprende a ignorar.
+  const deNovoVarredura = await http('POST', '/plataforma/manutencao/vigilancia', {}, superToken);
+  const repetidos = (deNovoVarredura.corpo.alertas as { tipo: string }[]).filter((a) => tiposAlertados.has(a.tipo));
+  confere('o mesmo alerta não sai duas vezes seguidas', repetidos.length === 0, repetidos);
+
+  // Volume anormal de visitantes por unidade.
+  //
+  // Repare que o sistema JÁ tem uma trava dura: a unidade não passa de 3
+  // liberações vigentes ao mesmo tempo. Então "volume anormal" não é ter
+  // muitas abertas — isso é impossível —, é CRIAR muitas na mesma hora,
+  // cancelando para abrir vaga. É esse ciclo que a varredura procura, e é ele
+  // que o teste reproduz.
+  let liberacoesCriadas = 0;
+  for (let rodada = 0; rodada < 4 && liberacoesCriadas < 10; rodada += 1) {
+    const criadas: string[] = [];
+    for (let i = 0; i < 3 && liberacoesCriadas < 10; i += 1) {
+      const r = await http(
+        'POST',
+        `/condominios/${cA.id}/visitantes`,
+        { unidadeId: un1.id, placa: `VIS${rodada}A${i}0`, cor: 'prata', duracao: '1d' },
+        sindicoA.acesso,
+      );
+      if (r.status === 201 || r.status === 200) {
+        criadas.push(r.corpo.id as string);
+        liberacoesCriadas += 1;
+      }
+    }
+    for (const id of criadas) await http('POST', `/condominios/${cA.id}/visitantes/${id}/cancelar`, {}, sindicoA.acesso);
+  }
+  confere('a trava dura de visitantes simultâneos obrigou o ciclo cria-cancela', liberacoesCriadas >= 10, liberacoesCriadas);
+  const comVisitantes = await http('POST', '/plataforma/manutencao/vigilancia', {}, superToken);
+  const tiposDeVisitante = (comVisitantes.corpo.alertas as { tipo: string }[]).map((a) => a.tipo);
+  confere('ela percebeu o volume anormal de visitantes de uma unidade', tiposDeVisitante.includes('VISITANTES_DEMAIS'), tiposDeVisitante);
+
+  // E o alerta chega a quem decide, na caixa de avisos da gestão, como ALTA.
+  const avisosDaSindica = await http('GET', '/eu/notificacoes', undefined, sindicoA.acesso);
+  const deSeguranca = (avisosDaSindica.corpo as { tipo: string; prioridade: string }[]).filter((n) => n.tipo.startsWith('SEGURANCA_'));
+  confere('o alerta chega na caixa da gestão com prioridade ALTA', deSeguranca.length > 0 && deSeguranca.every((n) => n.prioridade === 'ALTA'), deSeguranca.slice(0, 3));
+
+  // E fica na auditoria, que é onde a homologação vai procurar depois.
+  const auditoria = await http('GET', '/plataforma/auditoria?limite=200', undefined, superToken);
+  const alertasAuditados = (auditoria.corpo as { acao: string }[]).filter((a) => a.acao.startsWith('ALERTA_'));
+  confere('todo alerta fica na auditoria', alertasAuditados.length > 0, alertasAuditados.length);
+
+  // O que a vigilância NÃO faz: bloquear. Depois de todos esses alertas, a
+  // síndica continua entrando e o condomínio continua ativo — "avalie o
+  // impacto antes de aplicar bloqueios gerais" (§14).
+  const aindaFunciona = await http('GET', `/condominios/${cA.id}/painel`, undefined, sindicoA.acesso);
+  confere('a vigilância avisa, não bloqueia: o condomínio segue operando', aindaFunciona.status === 200, { status: aindaFunciona.status });
+
+  // =========================================================================
+  secao('15. Vazamento em mensagem de erro');
   // =========================================================================
 
   const senhaErrada = await entrarCru({ email: sindicoA.email, senha: 'senha-errada-de-proposito' });
