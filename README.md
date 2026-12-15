@@ -2,10 +2,22 @@
 
 Plataforma de controle de acesso veicular para condomínios (leitura de placa, visitantes com prazo, portaria em tempo real, emergência e operação local sem internet).
 
-Estado: **Fase 7 (segurança e testes) entregue.** Fases 0 a 6 concluídas.
-O entregável da Fase 7 é o **[relatório de homologação](docs/11-homologacao.md)**; o que foi construído e por quê está em [docs/10-fase7-seguranca.md](docs/10-fase7-seguranca.md).
+Estado: **Fase 8 (implantação) entregue.** Fases 0 a 7 concluídas — o software está pronto; falta o primeiro condomínio.
 
-O que ainda não está entregue está na [seção 6 do relatório de homologação](docs/11-homologacao.md#6-o-que-falta-e-de-quem-é): bancada com a controladora comprada, medição do reconhecimento com a câmera no local, HTTPS, teste de invasão por terceiro e um comando de superusuário para o papel do backup.
+| O que ler primeiro | |
+|---|---|
+| **[Relatório de homologação](docs/11-homologacao.md)** | O que foi verificado em software, item por item do §19 |
+| **[Homologação em campo](docs/20-homologacao-em-campo.md)** | O roteiro do dia no condomínio — é ele que libera a abertura automática |
+| **[Vistoria](docs/12-vistoria.md)** | A ficha que se preenche no local antes de comprar qualquer coisa |
+| **[Instalação do servidor local](docs/13-instalacao-servidor-local.md)** | Passo a passo, com comandos prontos |
+| [Fase 8](docs/27-fase8-implantacao.md) | O que foi feito nesta fase e por quê |
+| **[Índice da documentação](docs/README.md)** | São 30 documentos; este diz por onde começar conforme o que você veio fazer |
+
+Manuais: [porteiro](docs/14-manual-do-porteiro.md) · [síndico](docs/15-manual-do-sindico.md) · [morador](docs/16-manual-do-morador.md) · [superadministrador](docs/17-manual-do-superadministrador.md) · [manutenção](docs/19-manutencao.md).
+Procedimentos: [contingência](docs/21-contingencia-e-emergencia.md) · [recuperação](docs/24-recuperacao.md) · [incidentes](docs/25-resposta-a-incidentes.md) · [segurança](docs/23-politica-de-seguranca.md) · [privacidade](docs/22-privacidade-e-termos.md).
+Referência: [diagramas](docs/28-diagramas.md) · [APIs](docs/29-api.md) · [versões e atualização](docs/26-versoes-e-atualizacao.md) · [inventário](docs/18-inventario-de-equipamentos.md).
+
+**O que falta não é código** ([Fase 8 §7](docs/27-fase8-implantacao.md#7-o-que-não-está-entregue)): nenhuma implantação real ainda aconteceu, falta a bancada com a controladora comprada, a medição do reconhecimento com a câmera no portão, HTTPS, o teste de invasão por terceiro, a revisão jurídica do rascunho de privacidade e um comando de superusuário para o papel do backup.
 
 ## O que existe
 
@@ -25,6 +37,7 @@ O que ainda não está entregue está na [seção 6 do relatório de homologaç�
 | Avisos por push | `apps/api/src/modulos/avisos` | Web Push cifrado fim a fim (RFC 8291) e assinado (VAPID), provado contra o vetor oficial do RFC. A placa sai do push e fica só na caixa: push aparece em tela bloqueada |
 | E-mail e recuperação | `apps/api/src/modulos/email`, `.../auth/recuperacao.service.ts` | SMTP falado direto no socket, sem dependência nova; recuperação de senha com token de uso único, e o segundo fator continua obrigatório para quem tem MFA |
 | Detecção e alerta | `apps/api/src/modulos/vigilancia` | Transforma padrão em alerta (§14): abertura negada em série, placa bloqueada, permissões em lote, força bruta, enumeração de condomínio, visitantes demais, relógio suspeito. **Avisa, não bloqueia** |
+| Recursos da máquina | `apps/local/src/recursos.ts` | Disco, memória, carga e temperatura (§18). Avisa na mudança de gravidade, nunca a cada medição. Disco cheio não para o portão — só o registro |
 
 ## Como rodar (desenvolvimento)
 
@@ -46,6 +59,21 @@ escalada de privilégio, travessia entre condomínios e unidades, injeção, XSS
 CSRF, reuso de token, adulteração). Ela respeita o limite de 20 logins por
 minuto da própria rota em vez de desligá-lo, e por isso espera uma janela no
 meio do caminho — isso é esperado, não travamento.
+
+### Implantar num condomínio
+
+```bash
+# o que está de pé nesta máquina (não precisa de nuvem)
+node apps/local/dist/main.js diagnostico
+
+# instalar um servidor local do zero
+node scripts/instalar-servidor-local.mjs conferir --banco "postgresql://..."
+node scripts/instalar-servidor-local.mjs instalar --banco "postgresql://..." --api <url> --token <token>
+
+# medir o reconhecimento em campo (é o que libera a abertura automática)
+node scripts/campo/medir.mjs modelo > medicao.csv
+node scripts/campo/medir.mjs medir --sessao medicao.csv --api <url> --condominio <uuid> --token <token>
+```
 
 ### Backup (§18: "backup só conta depois de restaurado em teste")
 

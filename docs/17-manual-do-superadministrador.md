@@ -1,0 +1,125 @@
+# Manual do superadministrador
+
+> Você opera a plataforma, não um condomínio. Tudo que você faz aqui fica na
+> auditoria — inclusive o que você só olhou, quando olhar exigiu privilégio.
+
+Sua conta exige MFA, sem exceção. A primeira conta nasce do `npm run db:seed` e
+a senha vai para `credenciais/superadmin.txt`, fora do git. **Apague esse
+arquivo depois de configurar o MFA.**
+
+---
+
+## 1. O que você vê
+
+**Plataforma → Visão geral.** Uma linha por condomínio: nome, situação, se o
+servidor local está conectado, última sincronização, versão do pacote aplicada.
+É a tela para saber de relance se algum condomínio está mudo.
+
+---
+
+## 2. Abrir um condomínio novo
+
+1. **Plataforma → Condomínios → Novo.** Nome, CNPJ (opcional) e fuso.
+2. **Criar o primeiro usuário da gestão:** Condomínio → Usuários → Novo, com
+   papel `ADMIN_CONDOMINIO` ou `SINDICO`. A senha inicial aparece **uma vez**.
+3. **Cadastrar o servidor local:** Condomínio → Servidores locais → Cadastrar.
+   Sai um **token de instalação** — uma vez só, válido por 24 h.
+4. Entregue o token a quem vai instalar
+   ([`13-instalacao-servidor-local.md`](13-instalacao-servidor-local.md)).
+
+A partir daí a gestão do condomínio cuida de unidades, moradores e veículos.
+**Você não entra no cadastro deles** — e o sistema reforça isso: as rotas de
+condomínio exigem papel *naquele* condomínio, então você recebe 403 ao tentar.
+É menor privilégio aplicado a quem é dono da plataforma.
+
+---
+
+## 3. Situação do condomínio
+
+| Situação | O que faz |
+|---|---|
+| **ATIVO** | Normal |
+| **SUSPENSO** | **Para a sincronização**, não o portão |
+| **DESATIVADO** | Encerrado |
+
+> Suspender **não tranca o condomínio.** O servidor local continua decidindo pelo
+> cache que já tem; o que para é o cadastro novo chegar lá. Isso é deliberado:
+> inadimplência não é motivo para deixar morador na rua. O que a suspensão faz é
+> congelar o cadastro — e, passados os dias configurados sem sincronizar, o
+> servidor local passa a mandar tudo para a portaria.
+
+Toda mudança de situação exige **motivo** e vai para a auditoria.
+
+---
+
+## 4. Revogar um servidor local
+
+Condomínio → Servidores locais → Revogar.
+
+A conexão aberta **cai na hora** e a chave daquele servidor deixa de valer.
+Use quando a máquina for trocada, roubada ou desativada.
+
+Depois de revogar, instalar de novo exige **token novo**. Não há como reativar o
+anterior — por desenho.
+
+---
+
+## 5. Manutenção
+
+| Ação | O que faz |
+|---|---|
+| **Retenção** | Aplica os prazos de guarda agora (roda sozinha de hora em hora) |
+| **Avisos** | Varre avisos por tempo agora (roda a cada 10 min) |
+| **Push** | Empurra a fila de avisos agora (roda a cada 10 s) |
+| **Vigilância** | Roda a varredura de segurança agora (roda a cada 5 min) |
+
+Servem para destravar uma fila depois de um serviço externo voltar, e para
+conferir em homologação.
+
+---
+
+## 6. Auditoria da plataforma
+
+Tudo que você e a gestão dos condomínios fazem. Só inserção: nem você apaga.
+
+Alertas de segurança aparecem aqui com a ação `ALERTA_*`. Os que chegam até
+você, e não ao síndico, são os que atravessam condomínios:
+
+- **`ALERTA_FORCA_BRUTA_DE_LOGIN`** — muitas tentativas erradas numa conta. Ela
+  trava sozinha a cada 5 erros; o alerta é para o caso de ser ataque.
+- **`ALERTA_TRAVESSIA_ENTRE_CONDOMINIOS`** — alguém tentou abrir um condomínio
+  onde não tem papel. Nenhum dado saiu (o banco não devolve linha de outro
+  condomínio), mas isso não costuma acontecer por engano.
+
+---
+
+## 7. Backup
+
+```bash
+node scripts/backup/backup.mjs verificar
+```
+
+**O usuário da aplicação não consegue fazer backup** — as tabelas têm `FORCE ROW
+LEVEL SECURITY`, que vale até para o dono. É o isolamento funcionando. Quem faz
+backup precisa de um papel próprio com `BYPASSRLS`, usado **só** pelo backup
+([docs/10 §7](10-fase7-seguranca.md)).
+
+Rotina mínima:
+
+| Quando | O quê |
+|---|---|
+| Diário | `fazer`, com cópia para fora da máquina |
+| Mensal | `verificar` (restaura em banco descartável e confere) |
+| A cada mudança de esquema | `verificar` de novo |
+
+---
+
+## 8. O que você não consegue fazer, e por quê
+
+| | |
+|---|---|
+| Ver a senha de alguém | Ninguém vê: é hash Argon2id |
+| Entrar como outra pessoa | Não existe "entrar como" — seria um buraco na auditoria |
+| Apagar histórico ou auditoria | Gatilho de somente-inserção no banco |
+| Ler o cadastro de um condomínio pelas rotas dele | 403: você não tem papel lá. Use as rotas de `/plataforma` |
+| Desligar o MFA da sua conta | Obrigatório para o seu papel |

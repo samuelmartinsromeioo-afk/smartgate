@@ -1,0 +1,298 @@
+# Documentação das APIs
+
+> §23, item 8. Três interfaces distintas, com públicos e garantias diferentes:
+>
+> 1. **API da nuvem** — painéis e aplicativo do morador falam com ela
+> 2. **API da portaria** — servida pelo **servidor local**, na rede do condomínio
+> 3. **Receptor de câmeras** — para onde a câmera manda a leitura
+>
+> Mais o **canal de sincronização** (WebSocket), documentado em
+> [`28` §2](28-diagramas.md).
+
+Convenções: todo corpo é JSON (`content-type: application/json`), limite de
+**100 kB**. Erro vem como `{ "codigo": "...", "mensagem": "..." }` — o `codigo`
+é para o programa, a `mensagem` é para a pessoa.
+
+---
+
+## Parte 1 — API da nuvem
+
+### Autenticação
+
+`authorization: Bearer <token de acesso>`. O token vale **15 minutos**. A
+renovação dura 30 dias, **gira a cada uso**, e vai num cookie `HttpOnly`,
+`SameSite=Strict`, preso em `/auth`.
+
+> **Reusar uma renovação antiga derruba a família inteira de tokens.** Reuso é
+> sinal de roubo, e a resposta é encerrar tudo, não só recusar aquele pedido.
+
+### Papéis
+
+`SUPERADMIN`, `SUPORTE` (plataforma, sem condomínio) · `ADMIN_CONDOMINIO`,
+`SINDICO`, `PORTEIRO`, `MORADOR` (por condomínio).
+
+**MFA é obrigatório** para `SUPERADMIN`, `SUPORTE`, `ADMIN_CONDOMINIO` e
+`SINDICO`.
+
+### `/auth`
+
+| Método | Rota | Público? | Limite/min | O que faz |
+|---|---|---|---|---|
+| POST | `/auth/entrar` | sim | 20 | E-mail e senha. Responde `{etapa}`: `PRONTO`, `MFA` ou `CONFIGURAR_MFA` |
+| POST | `/auth/mfa` | sim | 10 | Segundo passo: `{desafio, codigo}`. Aceita código do autenticador ou de recuperação |
+| POST | `/auth/mfa/configurar` | sim | 10 | Devolve o segredo e a URL `otpauth://` do QR |
+| POST | `/auth/mfa/ativar` | sim | 10 | `{desafio, codigo}`. Devolve **uma vez** os códigos de recuperação |
+| POST | `/auth/renovar` | sim | 30 | Renovação pelo corpo ou pelo cookie. Gira o token |
+| POST | `/auth/sair` | não | — | Revoga a sessão **na hora** |
+| POST | `/auth/recuperar` | sim | 5 | `{email}`. **Sempre 204**, inclusive para quem não tem conta |
+| POST | `/auth/redefinir` | sim | 10 | `{token, senha, codigo?}`. Quem tem MFA precisa do `codigo` |
+| POST | `/auth/senha` | não | 10 | `{senhaAtual, senhaNova}`. Exige a senha atual |
+| GET | `/auth/eu` | não | — | Quem sou eu e quais são meus papéis |
+
+> `POST /auth/recuperar` responde 204 para endereço com e sem conta, com o mesmo
+> corpo. Se respondesse diferente, a rota viraria um verificador de quem mora no
+> condomínio.
+
+### `/eu` — o que é da própria pessoa
+
+Sempre filtrado pelo usuário da sessão; não há parâmetro de usuário.
+
+| Método | Rota | O que faz |
+|---|---|---|
+| GET | `/eu/condominios` | Meus condomínios, papéis e unidades |
+| GET | `/eu/notificacoes` | Minha caixa de avisos (`?naoLidas=true`) |
+| POST | `/eu/notificacoes/:id/lida` | Marca como lido. **204 mesmo se o aviso não for meu** — e não marca nada. Responder diferente revelaria que o aviso existe |
+| GET | `/eu/preferencias` | Quais avisos eu quero receber |
+| PUT | `/eu/preferencias` | Muda. Emergência, clone e falha de equipamento **não** se desligam |
+| GET | `/eu/push/chave` | Chave pública VAPID, ou `null` se o push não está configurado |
+| POST | `/eu/dispositivos` | Registra o aparelho. `WEB` exige `p256dh` e `auth` |
+| DELETE | `/eu/dispositivos` | `{token}`. Esquece o aparelho |
+
+### `/condominios/:condominioId/...`
+
+**Duas travas independentes em toda rota daqui:** o usuário precisa ter papel
+*naquele* condomínio (403 se não tiver), e a consulta roda com o contexto do
+condomínio no banco — mesmo que a primeira falhasse, o PostgreSQL não devolveria
+linha de outro.
+
+> Morador vê **só a própria unidade**. Gestão e portaria veem o condomínio
+> inteiro, cada uma no que lhe cabe.
+
+#### Gestão
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| GET | `/painel` | qualquer papel | Visão do dia |
+| GET | `/unidades` | qualquer | Lista |
+| POST | `/unidades` | gestão | `{bloco, numero}` |
+| PATCH | `/unidades/:id` | gestão | Altera |
+| GET | `/portoes` | qualquer | Lista |
+| POST | `/portoes` | gestão | `{nome, sentido}` |
+| GET | `/equipamentos` | gestão | O que o servidor local relatou |
+| GET | `/configuracao` | gestão | As regras do condomínio |
+| PUT | `/configuracao` | gestão | Parcial. Sobe a versão do pacote |
+
+#### Moradores
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| GET | `/moradores` | gestão | Lista |
+| POST | `/moradores` | gestão | Cria conta se não existir; **a senha inicial volta uma vez** |
+| PATCH | `/moradores/:id` | gestão | Tipo e situação |
+
+#### Veículos
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| GET | `/veiculos` | todos | Morador vê a própria unidade. `?unidadeId=`, `?situacao=`, `?placa=` |
+| POST | `/veiculos` | gestão, morador | Gestão cria **ATIVO**; morador cria **PENDENTE** |
+| POST | `/veiculos/:id/aprovar` | **gestão** | Morador não aprova o próprio |
+| POST | `/veiculos/:id/bloquear` | gestão | `{motivo, ate?}`. Sem `ate`, permanente |
+| POST | `/veiculos/:id/desbloquear` | gestão | — |
+| POST | `/veiculos/:id/desativar` · `/reativar` | gestão | — |
+| POST | `/veiculos/:id/remover` | gestão | Libera a placa para outro cadastro |
+| POST | `/veiculos/:id/transferir` | gestão | `{unidadeId}` |
+| PATCH | `/veiculos/:id` | gestão, morador (da unidade) | Cor, marca, modelo, horários |
+| POST/DELETE | `/veiculos/:id/aviso` | quem quiser | Liga/desliga meu aviso deste veículo |
+
+> **A placa viaja em texto claro no corpo e volta decifrada.** No banco ela é
+> cifrada, com índice cego para busca e unicidade. `?placa=` usa o índice cego:
+> a API não consegue procurar "parecido".
+
+#### Visitantes
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| GET | `/visitantes` | todos | `?periodo=vigentes\|hoje\|recentes` |
+| POST | `/visitantes` | gestão, morador | `{unidadeId, placa, cor, ate\|duracao}`. Respeita vagas, simultâneos e prazo máximo |
+| POST | `/visitantes/:id/cancelar` | quem criou, gestão | — |
+| PATCH | `/visitantes/:id` | quem criou, gestão | **Só encurta** o prazo |
+
+#### Emergências
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| GET | `/emergencias` | todos | Morador vê as da unidade |
+| POST | `/emergencias` | morador, gestão | `{unidadeId?, tipo}` com tipo `SAUDE\|INCENDIO\|POLICIA\|GERAL`. Abre a janela |
+| POST | `/emergencias/:id/encerrar` | quem acionou, gestão | Fecha antes do prazo |
+
+#### Histórico e auditoria
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| GET | `/acessos` | todos | Morador vê a própria unidade. `?limite=`, `?unidadeId=` |
+| GET | `/acessos.csv` | gestão | **Fica na auditoria**: é dado pessoal saindo |
+| GET | `/auditoria` | gestão | Quem mexeu em quê |
+| GET | `/eventos` | gestão | Eventos brutos do servidor local |
+| GET | `/servidores-locais` | gestão | Estado dos servidores |
+
+#### Portaria
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| GET | `/portaria/usuarios` | gestão | Quem pode usar a tela da portaria |
+| PUT | `/portaria/usuarios/:usuarioId/senha` | **gestão** | Define. **O porteiro não define a própria** |
+| DELETE | `/portaria/usuarios/:usuarioId/senha` | gestão | Revoga na hora |
+
+### `/plataforma` — só SUPERADMIN
+
+| Método | Rota | O que faz |
+|---|---|---|
+| GET | `/plataforma/visao-geral` | Uma linha por condomínio |
+| GET/POST | `/plataforma/condominios` | Lista e cria |
+| PATCH | `/plataforma/condominios/:id` | `{situacao, motivo}`. **SUSPENSO para a sincronização, não o portão** |
+| POST | `/plataforma/condominios/:id/usuarios` | Cria com papel; a senha inicial volta uma vez |
+| POST | `/plataforma/condominios/:id/servidores-locais` | Gera o **token de instalação** (uma vez, 24 h) |
+| GET | `/plataforma/condominios/:id/servidores-locais` | Lista |
+| POST | `/plataforma/servidores-locais/:id/revogar` | A conexão cai **na hora** |
+| GET | `/plataforma/auditoria` | Auditoria da plataforma. Alertas aparecem como `ALERTA_*` |
+| POST | `/plataforma/manutencao/retencao` · `/avisos` · `/push` · `/vigilancia` | Roda agora o que roda sozinho |
+
+> O superadministrador **não** entra nas rotas de condomínio: elas exigem papel
+> *naquele* condomínio, e ele recebe 403. Menor privilégio também para quem é
+> dono da plataforma.
+
+### `/sync` e `/saude`
+
+| Método | Rota | O que faz |
+|---|---|---|
+| POST | `/sync/inscricao` | **Público.** `{token, chavePublica, versaoDoSoftware}`. Token de uso único |
+| GET | `/saude` | **Público.** `{ok: true}` |
+| WS | `/sync` | Canal do servidor local ([`28` §2](28-diagramas.md)) |
+
+---
+
+## Parte 2 — API da portaria (servidor local)
+
+`http://<ip-do-servidor>:8081` — **na rede do condomínio, não na internet.**
+Funciona sem internet: é o ponto dela.
+
+**Autenticação:** sessão própria por cookie `HttpOnly`, com a **senha de
+portaria** (separada da senha da conta).
+
+**Todo pedido que muda algo exige o cabeçalho `x-smartgate-portaria`.** É o
+anti-CSRF: um site aberto no mesmo navegador não consegue mandar cabeçalho
+próprio para cá sem CORS, e este servidor nunca responde CORS.
+
+| Método | Rota | O que faz |
+|---|---|---|
+| GET | `/portaria/pessoas` | Quem pode entrar (nome e papel; **sem senha**) |
+| POST | `/portaria/entrar` | `{usuarioId, senha}` |
+| POST | `/portaria/sair` | — |
+| GET | `/portaria/estado` | Pessoa, condomínio, nuvem, portões, fila, resolvidos |
+| GET | `/portaria/visitantes` | Esperados |
+| GET | `/portaria/eventos` | Fluxo ao vivo (SSE) |
+| POST | `/portaria/casos/:id/confirmar` · `/negar` | `{motivo}`. Negar **exige** motivo |
+| POST | `/portaria/portoes/:nome/abrir` | `{motivo}` |
+| POST | `/portaria/portoes/:nome/bloquear` · `/liberar` · `/limpar-falha` | **Só síndico ou administração** |
+| POST | `/portaria/placas/bloquear` · `/liberar` | `{placa, motivo, horas?}`. Funciona offline |
+
+> **O motivo não pode conter placa.** O texto é gravado em claro no histórico, e
+> a placa só pode existir cifrada. A API recusa — é a única entrada de texto
+> livre digitado por pessoa no sistema, e por isso tem trava própria.
+
+---
+
+## Parte 3 — Receptor de câmeras (servidor local)
+
+`http://<ip-do-servidor>:8080`
+
+```
+POST /camera/<driver>/<nome-da-camera>
+authorization: Bearer <o segredo DAQUELA câmera>
+```
+
+| Resposta | O que quer dizer |
+|---|---|
+| `202 {recebido}` | Aceito |
+| `401 TOKEN_INVALIDO` | Segredo errado — **ou câmera que não existe** |
+| `404 DRIVER_DESCONHECIDO` | Driver fora da lista |
+| `404 CAMERA_NAO_CONFIGURADA` | Nome não está no `cameras.json` (com o segredo comum certo) |
+| `409 DRIVER_DIFERENTE_DO_CONFIGURADO` | A câmera está configurada com outro driver |
+| `413 CORPO_GRANDE_DEMAIS` | Acima de 64 kB |
+| `429 EVENTOS_DEMAIS` | Limite por câmera por minuto |
+
+> **Cada câmera tem o seu segredo** (§14). O de uma não vale para outra, e o
+> comum não abre a que tem o seu. Câmera desconhecida responde **401**, não 404,
+> para a rota não virar um descobridor dos nomes instalados.
+
+**Driver `generico`** — nosso contrato:
+
+```json
+{
+  "id": "evt-1024",
+  "em": "2026-12-16T08:10:00-03:00",
+  "placa": "ABC1D23",
+  "confianca": 0.95,
+  "caracteres": [{ "caractere": "A", "confianca": 0.99 }],
+  "cor": "prata", "categoria": "carro", "marcaModelo": "Fiat Argo",
+  "larguraDaPlacaPx": 180, "nitidez": 0.8, "luminancia": 0.7,
+  "infravermelho": false, "viatura": false,
+  "imagem": "http://192.168.40.50/snap/1024.jpg"
+}
+```
+
+`id` é obrigatório e é a chave de idempotência: reenviar o mesmo evento não
+duplica. **Driver `hikvision`** aceita o formato ANPR da fabricante.
+
+---
+
+## Parte 4 — Contrato da controladora (`rele-http`)
+
+O que o servidor local **espera** de uma placa de relé de rede:
+
+```
+POST {endereco}/pulso     { "saida": 1, "duracaoMs": 400 }  → 200 {"ok": true}
+GET  {endereco}/entradas  → 200 { "posicao": "FECHADO", "laco": true,
+                                  "fotocelula": "LIVRE", "borda": false,
+                                  "falha": false, "emergencia": false,
+                                  "manual": false }
+```
+
+Campo ausente ou `null` quer dizer "este equipamento não tem esse sensor".
+Autenticação por `authorization: Bearer <segredo>`.
+
+> **É responsabilidade do equipamento soltar o relé sozinho** depois de
+> `duracaoMs`, mesmo se a rede cair no meio. É a última barreira contra relé
+> preso acionado — e por isso não se aceita uma placa que não faça isso.
+
+---
+
+## Códigos de erro que aparecem no dia a dia
+
+| Código | Onde | O que quer dizer |
+|---|---|---|
+| `CREDENCIAIS_INVALIDAS` | login | E-mail ou senha errados. **Idêntico para conta inexistente** |
+| `CONTA_BLOQUEADA_TEMPORARIAMENTE` | login | 5 erros; 15 minutos |
+| `MUITAS_TENTATIVAS` | qualquer | Limite por IP |
+| `SEM_LOGIN` · `TOKEN_INVALIDO` · `SESSAO_ENCERRADA` | qualquer | Entre de novo |
+| `SEM_PERMISSAO` | qualquer | Papel insuficiente, ou condomínio que não é seu |
+| `DADOS_INVALIDOS` | qualquer | Com `campos[]` dizendo o quê |
+| `PLACA_INVALIDA` | veículos | Fora de `ABC1D23` ou `ABC1234` |
+| `PLACA_JA_CADASTRADA` | veículos | Já existe ativa ou pendente neste condomínio |
+| `LIMITE_DE_VISITANTES` | visitantes | A unidade chegou ao limite de simultâneos |
+| `SENHA_FRACA` · `SENHA_REPETIDA` · `SENHA_ATUAL_INCORRETA` | senha | — |
+| `LINK_INVALIDO` | recuperação | Vencido, já usado ou inventado |
+| `MFA_OBRIGATORIO` · `CODIGO_INVALIDO` | MFA | — |
+| `INSCRICAO_INCOMPLETA` | dispositivos | Aparelho `WEB` sem `p256dh`/`auth` |
+| `SEM_CABECALHO` | portaria | Faltou `x-smartgate-portaria` |

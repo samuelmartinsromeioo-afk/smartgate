@@ -7,7 +7,7 @@ import { Agente, VERSAO_DO_SOFTWARE } from './agente.js';
 import { ROTEIRO_PADRAO, imprimirBancada, rodarBancada } from './bancada.js';
 import { lerCameras } from './cameras.js';
 import { lerCenario, quadrosDoCenario } from './cenario.js';
-import { lerChaves } from './chaves.js';
+import { lerChaves, pastaDeDados } from './chaves.js';
 import { Contingencia, registrarPartida } from './contingencia.js';
 import { inscrever } from './inscrever.js';
 import { MotorRemoto } from './motor-remoto.js';
@@ -18,6 +18,7 @@ import { SessoesDaPortaria } from './portaria-sessoes.js';
 import { lerPortoes, montarPortoes } from './portoes.js';
 import { Reconhecimento, configuracaoDoPacote } from './reconhecimento.js';
 import { Receptor } from './receptor.js';
+import { VigiaDeRecursos, medirRecursos } from './recursos.js';
 import { Relogio } from './relogio.js';
 import { leituraDosArgumentos } from './simulador.js';
 
@@ -27,6 +28,7 @@ import { leituraDosArgumentos } from './simulador.js';
  *   node dist/main.js agente                    canal com a nuvem + câmeras + portões
  *   node dist/main.js simular-leitura --placa ABC1D23 --cor prata
  *   node dist/main.js simular-cenario cenarios/noite-chuva.json
+ *   node dist/main.js diagnostico               o que está de pé nesta máquina
  *   node dist/main.js simular-portao            roteiro de bancada (sem hardware)
  *   node dist/main.js simular-eventos 10        (desenvolvimento: põe eventos na fila)
  *
@@ -209,6 +211,72 @@ async function principal(): Promise<void> {
     return encerrar();
   }
 
+  /**
+   * Fotografia do servidor para quem está na frente dele (§18).
+   *
+   * Existe porque o técnico em visita não vai ler o painel na nuvem pelo
+   * celular com a internet do condomínio caída — ele quer uma tela no terminal
+   * que diga, em português, o que está de pé e o que não está. Não escreve
+   * nada e não precisa de nuvem.
+   */
+  if (comando === 'diagnostico') {
+    const identidade = await prisma.identidade.findUnique({ where: { id: 1 } });
+    const pendentes = await prisma.outbox.count();
+    const m = medirRecursos(pastaDeDados());
+    const cameras = lerCameras();
+    const { montados, recusados } = montarPortoes(lerPortoes());
+    const relogioDoBanco = await prisma.relogio.findUnique({ where: { id: 1 } });
+
+    const linha = (rotulo: string, valor: string) => console.log(`  ${rotulo.padEnd(26)} ${valor}`);
+    const desde = (d: Date | null | undefined) =>
+      d == null ? 'nunca' : `há ${Math.round((Date.now() - d.getTime()) / 60_000)} min`;
+
+    console.log(`SmartGate — servidor local ${VERSAO_DO_SOFTWARE}`);
+    console.log('');
+    console.log('Identidade');
+    linha('inscrito', identidade == null ? 'NÃO — rode "inscrever" primeiro' : 'sim');
+    if (identidade != null) {
+      linha('servidor', identidade.servidorLocalId);
+      linha('condomínio', identidade.condominioId);
+      linha('última sincronização', desde(identidade.ultimaSincronizacaoEm));
+    }
+    linha('eventos na fila', String(pendentes));
+    linha('relógio', relogioDoBanco?.suspeitoEm != null ? `SUSPEITO desde ${desde(relogioDoBanco.suspeitoEm)}` : 'confiável');
+
+    console.log('');
+    console.log('Máquina');
+    linha('situação', m.gravidade);
+    linha('resumo', m.resumo);
+
+    console.log('');
+    console.log(`Câmeras (${cameras.length})`);
+    if (cameras.length === 0) console.log('  nenhuma em dados-locais/cameras.json');
+    for (const c of cameras) {
+      linha(c.nome, `${c.driver}, ${c.sentido}${c.segredo != null ? ', segredo próprio' : ', SEGREDO COMUM (veja o §14)'}`);
+    }
+
+    console.log('');
+    console.log(`Portões (${montados.length} de pé, ${recusados.length} recusado(s))`);
+    if (montados.length === 0 && recusados.length === 0) console.log('  nenhum em dados-locais/portoes.json: o portão é manual');
+    for (const p of montados) linha(p.nome, `${p.driver.nome} em ${p.contexto.endereco}, saída ${p.contexto.saida}`);
+    for (const r of recusados) linha(r.nome, `RECUSADO: ${r.motivo}`);
+
+    console.log('');
+    console.log('Serviços');
+    linha('segunda leitura', process.env.RECONHECIMENTO_URL ?? 'NÃO configurada: toda passagem vira dúvida');
+    linha('tela da portaria', process.env.SITE_DA_PORTARIA ?? 'não instalada (só a API da portaria sobe)');
+    linha('porta das câmeras', process.env.PORTA_DAS_CAMERAS ?? '8080');
+    linha('porta da portaria', process.env.PORTA_DA_PORTARIA ?? '8081');
+
+    if (m.gravidade !== 'NORMAL') {
+      console.log('');
+      console.log(`ATENÇÃO: ${m.resumo}`);
+      console.log('O portão continua funcionando — a decisão de acesso não depende de disco.');
+      console.log('O que se perde com disco cheio é o REGISTRO das passagens. Libere espaço.');
+    }
+    return encerrar();
+  }
+
   if (comando === 'agente') {
     agente.iniciar();
     const cadastros = await pacoteVigente(prisma);
@@ -313,6 +381,25 @@ async function principal(): Promise<void> {
       if (!url) console.log('[receptor] sem RECONHECIMENTO_URL: sem segunda leitura, toda passagem vira dúvida');
     }
 
+    // --- recursos da máquina (§18) -------------------------------------------
+    //
+    // Disco é o que quebra em silêncio: sem ele o banco local não grava, e o
+    // que não grava é a FILA DE EVENTOS. O portão continua abrindo e as
+    // passagens somem. Por isso o vigia sobe junto com o agente, e não só no
+    // comando de diagnóstico.
+    const recursos = new VigiaDeRecursos({
+      pasta: pastaDeDados(),
+      aoMudar: async (m) => {
+        await agente.registrarEvento('estado_do_equipamento', {
+          equipamento: 'SERVIDOR',
+          nome: 'servidor-local',
+          situacao: m.gravidade === 'CRITICO' ? 'FALHA' : m.gravidade === 'ATENCAO' ? 'SEM_RESPOSTA' : 'NORMAL',
+          mensagem: m.resumo,
+        });
+      },
+    });
+    recursos.iniciar();
+
     // Agora dá para dizer à nuvem o que este servidor tem de verdade.
     await registrarPartida(prisma, agente, VERSAO_DO_SOFTWARE, undefined, {
       cameras: cameras.map((c) => ({ nome: c.nome, driver: c.driver, sentido: c.sentido, portaoId: c.portaoId })),
@@ -343,6 +430,7 @@ async function principal(): Promise<void> {
       if (saindo) return;
       saindo = true;
       clearInterval(atualizar);
+      recursos.parar();
       agente.parar();
       void (async () => {
         await receptor?.parar();
@@ -359,8 +447,9 @@ async function principal(): Promise<void> {
   }
 
   throw new Error(
-    'Comando desconhecido. Use: inscrever | agente | simular-leitura | simular-cenario | simular-portao | simular-eventos | ' +
-      'bloquear-placa | liberar-placa | revogar-placa | ordens-locais | bloquear-portao | liberar-portao | registrar-manual',
+    'Comando desconhecido. Use: inscrever | agente | diagnostico | simular-leitura | simular-cenario | simular-portao | ' +
+      'simular-eventos | bloquear-placa | liberar-placa | revogar-placa | ordens-locais | bloquear-portao | liberar-portao | ' +
+      'registrar-manual',
   );
 }
 
