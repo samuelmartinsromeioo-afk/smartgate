@@ -26,6 +26,7 @@ const api = {
   acessosCsv: vi.fn(),
   visaoGeral: vi.fn(),
   portoes: vi.fn(),
+  condominios: vi.fn(),
 };
 
 vi.mock('./api.js', async () => {
@@ -35,7 +36,7 @@ vi.mock('./api.js', async () => {
 
 const { Entrar } = await import('./Entrar.js');
 const { AcessoDaPortaria, Configuracao, Historico } = await import('./condominio.js');
-const { VisaoGeral } = await import('./plataforma.js');
+const { Condominios, VisaoGeral } = await import('./plataforma.js');
 
 const desabilitado = (e: HTMLElement) => (e as HTMLButtonElement).disabled;
 const digitar = async (campo: HTMLElement, texto: string) => {
@@ -194,5 +195,32 @@ describe('visão geral da plataforma', () => {
     expect(await screen.findByText('Alfa')).toBeTruthy();
     expect(screen.getByText('precisam de atenção')).toBeTruthy();
     expect(screen.getByText('não instalado')).toBeTruthy();
+  });
+});
+
+describe('administrar condomínios, como plataforma', () => {
+  const abrir = async (temPapel: boolean) => {
+    api.condominios.mockResolvedValue([{ id: 'c1', nome: 'Alfa', situacao: 'ATIVO' }]);
+    render(<Condominios aoAbrir={vi.fn()} temPapelEm={() => temPapel} />);
+    await screen.findByText(/instalar e administrar/i);
+    await digitar(screen.getByLabelText(/^condomínio$/i), 'c1');
+  };
+
+  /**
+   * O botão levava a uma tela que responde 403: administrar a plataforma não dá
+   * acesso ao cadastro de nenhum condomínio. Sem papel lá, ele não aparece — e
+   * no lugar dele fica a explicação, porque sumir sem dizer por quê também
+   * confunde.
+   */
+  it('sem papel no condomínio, não oferece abrir o painel dele', async () => {
+    await abrir(false);
+    expect(screen.queryByRole('button', { name: /abrir o painel deste condomínio/i })).toBeNull();
+    expect(screen.getByText(/não lê o cadastro deles/i)).toBeTruthy();
+  });
+
+  it('com papel no condomínio, oferece abrir e não explica nada', async () => {
+    await abrir(true);
+    expect(await screen.findByRole('button', { name: /abrir o painel deste condomínio/i })).toBeTruthy();
+    expect(screen.queryByText(/não lê o cadastro deles/i)).toBeNull();
   });
 });

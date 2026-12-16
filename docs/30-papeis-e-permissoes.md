@@ -83,6 +83,11 @@ Isto é a parte que surpreende, então está aqui com o resultado real:
 | Criar um portão num condomínio | `403` |
 | Ver o histórico de passagens | `403` |
 
+O painel sabe disso: em **Condomínios → Instalar e administrar**, o botão "Abrir
+o painel deste condomínio" **só aparece se você tiver papel lá**. Sem papel, no
+lugar dele fica a explicação — antes o botão aparecia para todo mundo e levava a
+uma tela de erro.
+
 As rotas de condomínio exigem papel **naquele** condomínio, e o administrador da
 plataforma não tem nenhum. Ele **não lê placa, não vê morador, não vê quem
 entrou e a que horas**. Se quiser entrar no cadastro de um condomínio, precisa

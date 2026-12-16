@@ -138,7 +138,14 @@ export function VisaoGeral() {
 
 // --- condomínios ------------------------------------------------------------
 
-export function Condominios({ aoAbrir }: { aoAbrir: (id: string, nome: string) => void }) {
+export function Condominios({
+  aoAbrir,
+  temPapelEm,
+}: {
+  aoAbrir: (id: string, nome: string) => void;
+  /** Se quem está olhando tem papel NESTE condomínio. Ver o comentário no botão. */
+  temPapelEm: (condominioId: string) => boolean;
+}) {
   const { dados, erro, recarregar } = useDados<CondominioDaLista[]>(useCallback(() => api.condominios(), []));
   const [nome, setNome] = useState('');
   const [motivo, setMotivo] = useState('');
@@ -275,11 +282,30 @@ export function Condominios({ aoAbrir }: { aoAbrir: (id: string, nome: string) =
               >
                 Reativar
               </Botao>
-              <Botao aoClicar={() => aoAbrir(escolhido, lista.find((c) => c.id === escolhido)?.nome ?? '')}>
-                Abrir o painel deste condomínio
-              </Botao>
+              {/*
+                Só aparece para quem tem papel NESTE condomínio. Administrar a
+                plataforma não dá acesso ao cadastro de ninguém: as rotas de
+                condomínio exigem papel naquele condomínio, e a API responde 403.
+                O botão existia para todo mundo e levava a uma tela de erro —
+                convite para porta fechada. Quando não há papel, o lugar dele é
+                ocupado pela explicação abaixo.
+              */}
+              {temPapelEm(escolhido) ? (
+                <Botao aoClicar={() => aoAbrir(escolhido, lista.find((c) => c.id === escolhido)?.nome ?? '')}>
+                  Abrir o painel deste condomínio
+                </Botao>
+              ) : null}
             </div>
           </>
+        ) : null}
+
+        {escolhido !== '' && !temPapelEm(escolhido) ? (
+          <p className="fraco">
+            Você não tem papel neste condomínio, então o painel dele responderia “sem permissão”. É assim de
+            propósito: a plataforma administra os condomínios e <strong>não lê o cadastro deles</strong> — nem morador,
+            nem placa, nem quem entrou e a que horas. Para entrar, alguém da gestão precisa lhe dar um papel aqui, e
+            essa concessão fica na auditoria.
+          </p>
         ) : null}
 
         {segredo != null ? (

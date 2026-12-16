@@ -175,6 +175,7 @@ export function App() {
         {secao === 'visao-geral' ? <VisaoGeral /> : null}
         {secao === 'condominios' ? (
           <Condominios
+            temPapelEm={(id) => eu?.papeis.some((p) => p.condominioId === id) === true}
             aoAbrir={(id, nome) => {
               setCondominioId(id);
               setCondominios((atuais) => (atuais.some((c) => c.id === id) ? atuais : [...atuais, { id, nome, situacao: 'ATIVO' }]));
