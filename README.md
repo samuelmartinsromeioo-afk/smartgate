@@ -177,6 +177,20 @@ Reinicie a API depois (ela lê o `.env` na partida) e entre em
 <http://localhost:4000> — o login devolve `PRONTO` direto, sem o passo do
 código.
 
+Para o **painel da plataforma** (criar condomínios, cadastrar o primeiro
+usuário da gestão de cada um, inscrever servidores locais) o papel é
+`SUPERADMIN`. Numa instalação nova ele nasce do `npm run db:seed`, que só age
+enquanto não houver nenhum. Para acrescentar outro — ou para um que entre sem
+o autenticador:
+
+```bash
+npx tsx --env-file=.env scripts/criar-superadmin.ts admin@suaempresa.com.br "Nome" --sem-codigo
+```
+
+Sem senha no comando ele sorteia uma forte e a imprime uma vez; sem
+`--sem-codigo` a conta configura o autenticador na primeira entrada, como em
+produção.
+
 A dispensa é **por conta** e tem três travas:
 
 - **não vale em produção**: com `NODE_ENV=production` e a lista preenchida a API

@@ -7,6 +7,19 @@ Sua conta exige MFA, sem exceção. A primeira conta nasce do `npm run db:seed` 
 a senha vai para `credenciais/superadmin.txt`, fora do git. **Apague esse
 arquivo depois de configurar o MFA.**
 
+O seed **só age enquanto não houver nenhum** administrador da plataforma: rodar
+de novo não faz nada, e é assim de propósito — um seed que sobrescreve credencial
+é um jeito de perder o acesso. Para um segundo administrador (férias, um sócio,
+troca de pessoa) use `scripts/criar-superadmin.ts`, que escolhe o e-mail e
+registra `SUPERADMIN_CRIADO_POR_SCRIPT` na auditoria:
+
+```bash
+npx tsx --env-file=.env scripts/criar-superadmin.ts outro@suaempresa.com.br "Nome de Quem Administra"
+```
+
+Ele avisa quantos administradores já existiam antes — conta de maior alcance do
+sistema não se cria no escuro.
+
 ---
 
 ## 1. O que você vê

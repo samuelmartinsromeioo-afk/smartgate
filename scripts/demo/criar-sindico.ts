@@ -18,12 +18,12 @@
  * apague o e-mail dessa linha do .env e reinicie a API — a conta continua de pé,
  * só volta a pedir o segundo fator (e aí ela configura um na primeira entrada).
  */
-import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { PrismaClient } from '@prisma/client';
 
 import { hashPassword } from '../../apps/api/src/modulos/auth/password.js';
+import { dispensarNoEnv, recusarEmProducao } from '../dispensar-mfa.js';
 
 const [emailBruto, nomeBruto, senhaBruta] = process.argv.slice(2);
 const EMAIL = (emailBruto ?? 'sindico.teste@demonstracao.local').trim().toLowerCase();
@@ -34,36 +34,8 @@ const CONDOMINIO = process.env.CONDOMINIO ?? 'Residencial Jardim das Acácias';
 
 const prisma = new PrismaClient();
 
-/** Acrescenta o e-mail a MFA_DISPENSADO_PARA sem mexer no resto do arquivo. */
-function dispensarNoEnv(caminho: string, email: string): 'criada' | 'acrescentado' | 'já estava' {
-  const texto = readFileSync(caminho, 'utf8');
-  const linhas = texto.split(/\r?\n/);
-  const i = linhas.findIndex((l) => l.startsWith('MFA_DISPENSADO_PARA='));
-
-  if (i < 0) {
-    const fim = texto.endsWith('\n') ? '' : '\n';
-    writeFileSync(
-      caminho,
-      `${texto}${fim}\n# --- Demonstração: contas que entram sem o segundo fator ---\n` +
-        `# Vazio em produção, senão a API não sobe. scripts/demo/criar-sindico.ts escreve aqui.\n` +
-        `MFA_DISPENSADO_PARA=${email}\n`,
-      'utf8',
-    );
-    return 'criada';
-  }
-
-  const atuais = linhas[i]!
-    .slice('MFA_DISPENSADO_PARA='.length)
-    .split(',')
-    .map((e) => e.trim().toLowerCase())
-    .filter((e) => e !== '');
-  if (atuais.includes(email)) return 'já estava';
-  linhas[i] = `MFA_DISPENSADO_PARA=${[...atuais, email].join(',')}`;
-  writeFileSync(caminho, linhas.join('\n'), 'utf8');
-  return 'acrescentado';
-}
-
 async function main(): Promise<void> {
+  recusarEmProducao();
   const { condominioId, condominio } = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('sg.escopo', 'plataforma', true), set_config('sg.condominio', '', true)`;
 
