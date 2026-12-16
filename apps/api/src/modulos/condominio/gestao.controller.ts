@@ -7,6 +7,7 @@ import { UsuarioAtual, type UsuarioAutenticado } from '../../nucleo/http/guardas
 import { validar } from '../../nucleo/http/validar.js';
 import { CondominioService } from './condominio.service.js';
 import { configuracaoDoCondominioSchema, lerConfiguracao } from './configuracao.js';
+import { lerLimite } from './limite-de-veiculos.js';
 import { exigirGestao, exigirGestaoOuPortaria, unidadesVisiveis } from './perfil.js';
 
 const unidadeSchema = z.object({
@@ -17,20 +18,23 @@ const unidadeSchema = z.object({
 const alterarUnidadeSchema = z.object({
   situacao: z.enum(['ATIVA', 'INATIVA']).optional(),
   observacoes: z.string().trim().max(500).nullable().optional(),
-});
-const portaoSchema = z.object({
-  nome: z.string().trim().min(2).max(60),
-  sentido: z.enum(['ENTRADA', 'SAIDA']),
   /**
-   * A central abre sozinha pelo laço (saída livre). Nestes portões o software
-   * NÃO comanda: ele só registra a passagem (Fase 5).
+   * Exceção ao limite de carros do condomínio, para o apartamento com duas
+   * vagas. `null` volta a seguir o limite do condomínio. O mínimo é 1: zero
+   * seria "nenhum carro", e desativar a unidade é o jeito de dizer isso.
    */
-  abrePeloLaco: z.boolean().default(false),
+  limiteDeVeiculos: z.number().int().min(1).max(20).nullable().optional(),
 });
-
 const Id = new ParseUUIDPipe();
 
-/** Unidades, portões, configuração e painel inicial. */
+/**
+ * Unidades, portões (só leitura), configuração e painel inicial.
+ *
+ * Portão NÃO se cria aqui. Cada portão é uma instalação física — câmera,
+ * controladora, fiação — e entra no contrato; quem cadastra é a plataforma,
+ * em `POST /plataforma/condominios/:id/portoes`. Um portão criado pelo síndico
+ * apareceria no painel sem nada instalado no local.
+ */
 @Controller('condominios/:condominioId')
 export class GestaoController {
   constructor(private readonly cond: CondominioService) {}
@@ -72,6 +76,41 @@ export class GestaoController {
     });
   }
 
+  /**
+   * O que ESTA pessoa pode fazer neste condomínio, com números prontos.
+   *
+   * Existe para o aplicativo não oferecer botão que vai dar erro: ele lê daqui
+   * e mostra "Você pode cadastrar até 1 carro. Já tem 1." em vez de deixar a
+   * pessoa preencher a placa inteira para receber uma recusa no fim.
+   *
+   * Isto é CONVENIÊNCIA DE TELA, não autorização: quem recusa continua sendo a
+   * rota de cadastrar, com a trava por unidade. Uma tela que mente não deixa
+   * ninguém passar do limite.
+   */
+  @Get('posso')
+  posso(@Param('condominioId', Id) cid: string, @UsuarioAtual() u: UsuarioAutenticado) {
+    return this.cond.ler(cid, u, async (tx, p) => {
+      const cfg = lerConfiguracao(
+        (await tx.condominio.findUniqueOrThrow({ where: { id: cid }, select: { configuracao: true } })).configuracao,
+      );
+      // Gestão enxerga todas as unidades; morador, só as suas.
+      const minhas = p.gestao ? [] : [...p.unidades];
+      const porUnidade = await Promise.all(
+        minhas.map(async (unidadeId) => ({ unidadeId, ...(await lerLimite(tx, cid, unidadeId, cfg)) })),
+      );
+      return {
+        gestao: p.gestao,
+        portaria: p.portaria,
+        visitantesPermitidos: cfg.visitantesPermitidos,
+        prazoMaximoDeVisitanteDias: cfg.prazoMaximoDeVisitanteDias,
+        visitantesSimultaneosPorUnidade: cfg.visitantesSimultaneosPorUnidade,
+        aprovacaoDeVeiculo: cfg.aprovacaoDeVeiculo,
+        veiculosPorUnidade: cfg.veiculosPorUnidade,
+        unidades: porUnidade,
+      };
+    });
+  }
+
   // --- unidades -----------------------------------------------------------------
 
   @Get('unidades')
@@ -108,33 +147,35 @@ export class GestaoController {
       if (antes == null) throw new NotFoundException({ codigo: 'NAO_ENCONTRADO', mensagem: 'Unidade não encontrada.' });
       const depois = await tx.unidade.update({
         where: { id },
-        data: { ...(d.situacao ? { situacao: d.situacao } : {}), ...(d.observacoes !== undefined ? { observacoes: d.observacoes } : {}) },
+        data: {
+          ...(d.situacao ? { situacao: d.situacao } : {}),
+          ...(d.observacoes !== undefined ? { observacoes: d.observacoes } : {}),
+          ...(d.limiteDeVeiculos !== undefined ? { limiteDeVeiculos: d.limiteDeVeiculos } : {}),
+        },
       });
       if (d.situacao && d.situacao !== antes.situacao) await versaoNova();
-      await auditar(tx, { acao: 'UNIDADE_ALTERADA', condominioId: cid, autorId: u.id, entidade: 'unidade', entidadeId: id, antes: { situacao: antes.situacao }, depois: { situacao: depois.situacao }, ip: req.ip ?? null });
+      await auditar(tx, {
+        acao: 'UNIDADE_ALTERADA',
+        condominioId: cid,
+        autorId: u.id,
+        entidade: 'unidade',
+        entidadeId: id,
+        antes: { situacao: antes.situacao, limiteDeVeiculos: antes.limiteDeVeiculos },
+        depois: { situacao: depois.situacao, limiteDeVeiculos: depois.limiteDeVeiculos },
+        ip: req.ip ?? null,
+      });
       return depois;
     });
   }
 
   // --- portões --------------------------------------------------------------------
 
+  /** Só leitura: quem cadastra portão é a plataforma (ver o comentário da classe). */
   @Get('portoes')
   portoes(@Param('condominioId', Id) cid: string, @UsuarioAtual() u: UsuarioAutenticado) {
     return this.cond.ler(cid, u, (tx, p) => {
       exigirGestaoOuPortaria(p);
       return tx.portao.findMany({ where: { condominioId: cid }, orderBy: { criadoEm: 'asc' } });
-    });
-  }
-
-  @Post('portoes')
-  criarPortao(@Param('condominioId', Id) cid: string, @Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado, @Req() req: Request) {
-    const d = validar(portaoSchema, corpo);
-    return this.cond.alterarCadastros(cid, u, async (tx, p, versaoNova) => {
-      exigirGestao(p);
-      const g = await tx.portao.create({ data: { condominioId: cid, nome: d.nome, sentido: d.sentido, abrePeloLaco: d.abrePeloLaco } });
-      await versaoNova();
-      await auditar(tx, { acao: 'PORTAO_CRIADO', condominioId: cid, autorId: u.id, entidade: 'portao', entidadeId: g.id, depois: d, ip: req.ip ?? null });
-      return g;
     });
   }
 

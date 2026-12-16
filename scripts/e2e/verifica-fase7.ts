@@ -211,6 +211,9 @@ async function main(): Promise<void> {
     ['POST', '/plataforma/condominios'],
     ['POST', `/plataforma/condominios/${cA.id}/usuarios`],
     ['POST', `/plataforma/condominios/${cA.id}/servidores-locais`],
+    // Portão é da plataforma: nem a síndica cria (instalação e contrato).
+    ['GET', `/plataforma/condominios/${cA.id}/portoes`],
+    ['POST', `/plataforma/condominios/${cA.id}/portoes`],
     ['POST', '/plataforma/manutencao/retencao'],
   ];
   for (const [metodo, caminho] of daPlataforma) {
@@ -228,7 +231,6 @@ async function main(): Promise<void> {
   const comoGestao: [string, string, unknown][] = [
     ['POST', `/condominios/${cA.id}/unidades`, { bloco: 'Z', numero: '999' }],
     ['POST', `/condominios/${cA.id}/moradores`, { email: emailDe('f7-invasor'), nome: 'Invasor', unidadeId: un1.id }],
-    ['POST', `/condominios/${cA.id}/portoes`, { nome: 'Portão do invasor', sentido: 'ENTRADA' }],
     ['PUT', `/condominios/${cA.id}/configuracao`, { vagasDeVisitante: 99 }],
   ];
   for (const [metodo, caminho, corpo] of comoGestao) {

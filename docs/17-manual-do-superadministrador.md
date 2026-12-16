@@ -37,8 +37,14 @@ servidor local está conectado, última sincronização, versão do pacote aplic
    papel `ADMIN_CONDOMINIO` ou `SINDICO`. A senha inicial aparece **uma vez**.
 3. **Cadastrar o servidor local:** Condomínio → Servidores locais → Cadastrar.
    Sai um **token de instalação** — uma vez só, válido por 24 h.
-4. Entregue o token a quem vai instalar
-   ([`13-instalacao-servidor-local.md`](13-instalacao-servidor-local.md)).
+4. **Cadastrar os portões do contrato:** Condomínios → Instalar e administrar →
+   escolha o condomínio → **Portões do contrato**. Um cadastro por portão
+   instalado, com nome, sentido e se a central abre sozinha pelo laço. Só você
+   faz isso: o contrato é por portão, e o síndico apenas vê a lista. Portão não
+   se apaga, então confira o nome; nome repetido é recusado.
+5. Entregue o token e os **ids dos portões** (aparecem na lista) a quem vai
+   instalar ([`13-instalacao-servidor-local.md`](13-instalacao-servidor-local.md)):
+   cada id vai no `portaoId` do `portoes.json`.
 
 A partir daí a gestão do condomínio cuida de unidades, moradores e veículos.
 **Você não entra no cadastro deles** — e o sistema reforça isso: as rotas de

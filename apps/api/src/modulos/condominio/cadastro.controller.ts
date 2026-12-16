@@ -1,0 +1,139 @@
+/**
+ * Pedidos de cadastro: as rotas dos dois lados.
+ *
+ * As de quem pede ficam fora de `/condominios/:id` sempre que a pessoa ainda
+ * não tem papel lá — porque as rotas daquele prefixo exigem papel no
+ * condomínio, e é assim que tem de continuar.
+ */
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
+import type { Request } from 'express';
+import { z } from 'zod';
+
+import { Limite, UsuarioAtual, type UsuarioAutenticado } from '../../nucleo/http/guardas.js';
+import { validar } from '../../nucleo/http/validar.js';
+import { CadastroService } from './cadastro.service.js';
+
+const porCodigoSchema = z.object({ codigo: z.string().trim().min(4).max(20) });
+const pedirSchema = z.object({
+  unidadeId: z.uuid(),
+  tipo: z.enum(['TITULAR', 'DEPENDENTE']),
+});
+const aprovarSchema = z.object({
+  /** O síndico pode corrigir o apartamento antes de aprovar. */
+  unidadeId: z.uuid().optional(),
+});
+const recusarSchema = z.object({
+  /**
+   * O morador LÊ este texto no aplicativo. Mínimo de 3 letras para não virar
+   * "x", máximo de 300 para caber na tela sem rolar.
+   */
+  motivo: z.string().trim().min(3).max(300),
+});
+const situacaoSchema = z.object({
+  situacao: z.enum(['PENDENTE', 'APROVADO', 'RECUSADO', 'TODOS']).default('PENDENTE'),
+});
+const abrirSchema = z.object({ pedidosAbertos: z.boolean() });
+
+const Id = new ParseUUIDPipe();
+
+/** Lado de quem pede: a pessoa ainda não tem papel em condomínio nenhum. */
+@Controller()
+export class CadastroController {
+  constructor(private readonly cadastro: CadastroService) {}
+
+  /**
+   * Troca o código do condomínio pelo nome e pela lista de unidades.
+   *
+   * É POST, e não GET, de propósito: o código é um segredo de acesso, e em GET
+   * ele iria na URL — ou seja, para o log do servidor, o histórico do navegador
+   * e o cabeçalho `referer`.
+   *
+   * Exige estar autenticado: sem isso a rota seria um verificador público de
+   * quais condomínios existem.
+   */
+  @Limite(10, 60_000)
+  @Post('condominios/por-codigo')
+  porCodigo(@Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado, @Req() req: Request) {
+    const d = validar(porCodigoSchema, corpo);
+    return this.cadastro.porCodigo(d.codigo, u.id, req.ip ?? null);
+  }
+
+  @Limite(10, 60_000)
+  @Post('condominios/:condominioId/pedidos')
+  pedir(
+    @Param('condominioId', Id) cid: string,
+    @Body() corpo: unknown,
+    @UsuarioAtual() u: UsuarioAutenticado,
+    @Req() req: Request,
+  ) {
+    const d = validar(pedirSchema, corpo);
+    return this.cadastro.pedir(cid, u.id, d, req.ip ?? null);
+  }
+
+  /** O que a própria pessoa vê enquanto espera, e o motivo se foi recusada. */
+  @Get('eu/pedidos')
+  meusPedidos(@UsuarioAtual() u: UsuarioAutenticado) {
+    return this.cadastro.meusPedidos(u.id);
+  }
+}
+
+/** Lado do síndico: tudo aqui exige papel de gestão naquele condomínio. */
+@Controller('condominios/:condominioId')
+export class PedidosDaGestaoController {
+  constructor(private readonly cadastro: CadastroService) {}
+
+  @Get('pedidos')
+  listar(@Param('condominioId', Id) cid: string, @Query() q: unknown, @UsuarioAtual() u: UsuarioAutenticado) {
+    const f = validar(situacaoSchema, q);
+    return this.cadastro.listar(cid, u, f.situacao);
+  }
+
+  @Post('pedidos/:id/aprovar')
+  aprovar(
+    @Param('condominioId', Id) cid: string,
+    @Param('id', Id) id: string,
+    @Body() corpo: unknown,
+    @UsuarioAtual() u: UsuarioAutenticado,
+    @Req() req: Request,
+  ) {
+    const d = validar(aprovarSchema, corpo ?? {});
+    return this.cadastro.aprovar(cid, id, u, d.unidadeId ?? null, req.ip ?? null);
+  }
+
+  @Post('pedidos/:id/recusar')
+  recusar(
+    @Param('condominioId', Id) cid: string,
+    @Param('id', Id) id: string,
+    @Body() corpo: unknown,
+    @UsuarioAtual() u: UsuarioAutenticado,
+    @Req() req: Request,
+  ) {
+    const d = validar(recusarSchema, corpo);
+    return this.cadastro.recusar(cid, id, u, d.motivo, req.ip ?? null);
+  }
+
+  // --- o código do condomínio -------------------------------------------------
+
+  @Get('codigo-de-entrada')
+  verCodigo(@Param('condominioId', Id) cid: string, @UsuarioAtual() u: UsuarioAutenticado) {
+    return this.cadastro.verCodigo(cid, u);
+  }
+
+  /** Gera um código novo. O anterior deixa de valer na hora. */
+  @Post('codigo-de-entrada')
+  girarCodigo(@Param('condominioId', Id) cid: string, @UsuarioAtual() u: UsuarioAutenticado, @Req() req: Request) {
+    return this.cadastro.girarCodigo(cid, u, req.ip ?? null);
+  }
+
+  @Post('codigo-de-entrada/abertura')
+  @HttpCode(200)
+  abrirOuFechar(
+    @Param('condominioId', Id) cid: string,
+    @Body() corpo: unknown,
+    @UsuarioAtual() u: UsuarioAutenticado,
+    @Req() req: Request,
+  ) {
+    const d = validar(abrirSchema, corpo);
+    return this.cadastro.abrirOuFechar(cid, u, d.pedidosAbertos, req.ip ?? null);
+  }
+}

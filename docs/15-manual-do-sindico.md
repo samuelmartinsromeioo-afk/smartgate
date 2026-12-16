@@ -26,10 +26,60 @@ pede para configurar um aplicativo autenticador (Google Authenticator, Authy,
 | **Histórico** | Toda passagem, com motivo |
 | **Auditoria** | Quem mexeu em quê, e quando |
 | **Equipamentos** | Câmeras, controladoras e o servidor da guarita |
+| **Portões** | Os portões instalados, só para consulta. Quem cadastra é a equipe de instalação, conforme o contrato: para incluir ou mudar um portão, fale com o suporte |
 | **Portaria** | A senha de cada porteiro |
 | **Configuração** | As regras do condomínio |
 
 ---
+
+## Moradores que se cadastram sozinhos
+
+O morador baixa o aplicativo, cria a conta e digita o **código do condomínio**
+para pedir entrada. **Nada acontece até você aprovar**: enquanto o pedido está
+esperando, ele não cadastra carro, não libera visitante e não vê histórico.
+
+### O código
+
+Em **Moradores** (no aplicativo ou no painel) você vê o código, no formato
+`ABCD-2345`. Ponha no mural ou mande no grupo. No painel do computador sai
+também o **QR code**, para imprimir.
+
+Duas coisas que você controla:
+
+- **Gerar um código novo**: o anterior deixa de valer **na hora**. Use se o
+  código tiver saído do grupo do condomínio.
+- **Fechar os pedidos**: ninguém se cadastra, mesmo com o código certo, e o
+  código continua o mesmo. Use quando a temporada de mudanças acabar.
+
+> O código não aparece na auditoria, de propósito: ele é um segredo de acesso, e
+> a auditoria é lida por mais gente do que quem pode usá-lo.
+
+### Decidir um pedido
+
+A tela mostra nome, e-mail, apartamento escolhido, se a pessoa se declarou
+titular ou morando junto, e há quanto tempo pediu.
+
+- **Aprovar** cria o morador e dá o acesso na mesma hora. Se a pessoa errou o
+  apartamento — o erro mais comum —, **corrija antes de aprovar** em vez de
+  recusar: há um botão para aprovar em outro apartamento.
+- **Recusar** pede um motivo curto, e **a pessoa lê exatamente o que você
+  escrever**. Escreva o que ela precisa corrigir ("este apartamento não é o seu,
+  confira o número"), não "negado".
+
+Quem foi recusado pode pedir de novo depois de corrigir.
+
+### Quantos carros cada apartamento pode ter
+
+Em **Configuração**, `veiculosPorUnidade`. O padrão é **sem limite**.
+
+Contam os carros ativos **e** os que estão esperando sua aprovação — senão
+bastaria pedir dez de uma vez. Para o apartamento com duas vagas, dê uma
+**exceção à unidade** em vez de subir o limite do condomínio inteiro.
+
+> Ligar o limite **não apaga carro nenhum**. Um apartamento que já tem 3 carros
+> num condomínio que passou a permitir 1 continua com os 3: ele só não cadastra
+> mais. Tirar carro é decisão sua, caso a caso.
+
 
 ## 2. Cadastrar quem mora
 

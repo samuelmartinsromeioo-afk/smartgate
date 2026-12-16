@@ -3,7 +3,7 @@
 // Uso: npm run e2e  (precisa de npm run build antes e da porta 4000 livre)
 import { spawn } from 'node:child_process';
 
-const SUITES = ['scripts/e2e/verifica-fase2.ts', 'scripts/e2e/verifica-fase3.ts', 'scripts/e2e/verifica-fase4.ts', 'scripts/e2e/verifica-fase5.ts', 'scripts/e2e/verifica-fase6.ts', 'scripts/e2e/verifica-fase7.ts'];
+const SUITES = ['scripts/e2e/verifica-fase2.ts', 'scripts/e2e/verifica-fase3.ts', 'scripts/e2e/verifica-fase4.ts', 'scripts/e2e/verifica-fase5.ts', 'scripts/e2e/verifica-fase6.ts', 'scripts/e2e/verifica-fase7.ts', 'scripts/e2e/verifica-autocadastro.ts'];
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function apiNoAr() {

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
 
@@ -21,6 +21,15 @@ const condominioSchema = z.object({
   fuso: z.string().max(60).default('America/Sao_Paulo'),
 });
 const servidorSchema = z.object({ nome: z.string().trim().min(2).max(80) });
+const portaoSchema = z.object({
+  nome: z.string().trim().min(2).max(60),
+  sentido: z.enum(['ENTRADA', 'SAIDA']),
+  /**
+   * A central abre sozinha pelo laço (saída livre). Nestes portões o software
+   * NÃO comanda: ele só registra a passagem (Fase 5).
+   */
+  abrePeloLaco: z.boolean().default(false),
+});
 const situacaoSchema = z.object({
   /** SUSPENSO para de sincronizar; o portão do condomínio NÃO para. */
   situacao: z.enum(['ATIVO', 'SUSPENSO', 'DESATIVADO']),
@@ -245,6 +254,53 @@ export class PlataformaController {
         select: { id: true, nome: true, inscritoEm: true, revogadoEm: true, ultimoContatoEm: true, versaoAplicada: true, versaoDoSoftware: true },
       }),
     ).then((lista) => lista.map((s) => ({ ...s, conectado: this.hub.conectado(s.id) })));
+  }
+
+  /**
+   * Portões do condomínio. Ler não fere a regra de que a plataforma não lê o
+   * cadastro do condomínio: portão é inventário da instalação (nome, sentido,
+   * se abre pelo laço) — sem morador, placa ou passagem.
+   */
+  @Get('condominios/:id/portoes')
+  listarPortoes(@Param('id', ParseUUIDPipe) condominioId: string) {
+    return this.banco.comPlataforma('listar portões de um condomínio', async (tx) => {
+      await this.exigirCondominio(tx, condominioId);
+      return tx.portao.findMany({
+        where: { condominioId },
+        orderBy: { criadoEm: 'asc' },
+        select: { id: true, nome: true, sentido: true, ativo: true, abrePeloLaco: true, criadoEm: true },
+      });
+    });
+  }
+
+  /**
+   * Cadastra um portão. É da plataforma, e não da gestão do condomínio, porque
+   * cada portão é uma instalação física (câmera, controladora, fiação) que
+   * entra no contrato: o síndico criar um terceiro portão num contrato de dois
+   * deixaria no painel um portão sem nada instalado no local.
+   *
+   * Como portão faz parte do pacote que vai para o servidor local, a versão
+   * dos cadastros sobe na mesma transação, e o servidor conectado é avisado
+   * depois de gravado.
+   */
+  @Post('condominios/:id/portoes')
+  async criarPortao(@Param('id', ParseUUIDPipe) condominioId: string, @Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado, @Req() req: Request) {
+    const d = validar(portaoSchema, corpo);
+    const g = await this.banco.comPlataforma('cadastrar portão', async (tx) => {
+      await this.exigirCondominio(tx, condominioId);
+      // Portão não se apaga (o histórico aponta para ele): um clique duplo
+      // deixaria dois "Portão social" para sempre. Mesmo nome é recusado.
+      const doCondominio = await tx.portao.findMany({ where: { condominioId }, select: { nome: true } });
+      if (doCondominio.some((x) => x.nome.toLocaleLowerCase('pt-BR') === d.nome.toLocaleLowerCase('pt-BR'))) {
+        throw new ConflictException({ codigo: 'PORTAO_JA_EXISTE', mensagem: 'Já existe um portão com este nome neste condomínio.' });
+      }
+      const criado = await tx.portao.create({ data: { condominioId, nome: d.nome, sentido: d.sentido, abrePeloLaco: d.abrePeloLaco } });
+      await tx.condominio.update({ where: { id: condominioId }, data: { versaoDosCadastros: { increment: 1 } } });
+      await auditar(tx, { acao: 'PORTAO_CRIADO', condominioId, autorId: u.id, entidade: 'portao', entidadeId: criado.id, depois: d, ip: req.ip ?? null });
+      return criado;
+    });
+    this.hub.avisarMudanca(condominioId);
+    return g;
   }
 
   /** Revoga na hora: a conexão aberta cai e a chave deixa de valer. */

@@ -11,11 +11,14 @@ import { useCallback, useEffect, useState } from 'react';
 
 import {
   type Acesso,
+  type CodigoDeEntrada,
   type Equipamentos,
   type Liberacao,
   type Morador,
   type Painel as PainelDados,
+  type PedidoDeCadastro,
   type PessoaDaPortaria,
+  type Portao,
   type Registro,
   type Unidade,
   type Veiculo,
@@ -234,6 +237,173 @@ export function Unidades({ condominioId }: { condominioId: string }) {
             </tbody>
           </table>
         </div>
+      </Cartao>
+    </>
+  );
+}
+
+/**
+ * Pedidos de cadastro: quem se cadastrou sozinho pelo aplicativo e espera o
+ * síndico. Fica acima da lista de moradores de propósito — é o que precisa de
+ * decisão, e decisão vem antes de consulta.
+ *
+ * O QR code mora aqui, e não no aplicativo: gerar QR no celular pediria uma
+ * biblioteca fora do Expo Go, e mural se imprime do computador de qualquer
+ * jeito.
+ */
+export function PedidosDeCadastro({ condominioId }: { condominioId: string }) {
+  const { dados, erro, recarregar } = useDados<PedidoDeCadastro[]>(useCallback(() => api.pedidos(condominioId), [condominioId]));
+  const codigo = useDados<CodigoDeEntrada>(useCallback(() => api.codigoDeEntrada(condominioId), [condominioId]));
+  const unidades = useDados<Unidade[]>(useCallback(() => api.unidades(condominioId), [condominioId]));
+  const [motivos, setMotivos] = useState<Record<string, string>>({});
+  const [destinos, setDestinos] = useState<Record<string, string>>({});
+  const [aviso, setAviso] = useState<{ texto: string; gravidade: Gravidade } | null>(null);
+
+  const lista = dados ?? [];
+  const falhou = (e: unknown) => setAviso({ texto: e instanceof Error ? e.message : 'Falha.', gravidade: 'GRAVE' });
+  const rotuloDaUnidade = (u: { bloco: string | null; numero: string } | null) =>
+    u == null ? '—' : u.bloco != null && u.bloco !== '' ? `${u.bloco}-${u.numero}` : u.numero;
+
+  // O QR carrega só o código, e nada mais: nem nome do condomínio, nem
+  // endereço. Quem ler fora do contexto não descobre de quem é.
+  const urlDoQr =
+    codigo.dados?.codigo == null
+      ? null
+      : `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(codigo.dados.codigo)}`;
+
+  return (
+    <>
+      <Cartao titulo="Código para os moradores se cadastrarem">
+        <p className="fraco">
+          O morador baixa o aplicativo, cria a conta e digita este código para pedir entrada. Ponha no mural ou mande
+          no grupo. <strong>Gerar um código novo faz o anterior deixar de valer na hora.</strong>
+        </p>
+        {codigo.dados?.codigo == null ? (
+          <Botao
+            className="confirmar"
+            aoClicar={async () => {
+              try {
+                await api.girarCodigo(condominioId);
+                codigo.recarregar();
+              } catch (e: unknown) {
+                falhou(e);
+              }
+            }}
+          >
+            Gerar o código
+          </Botao>
+        ) : (
+          <>
+            <code className="segredo">{codigo.dados.codigo}</code>
+            <p className="fraco">
+              {codigo.dados.pedidosAbertos
+                ? 'Pedidos ABERTOS: quem tiver o código pode pedir para entrar.'
+                : 'Pedidos FECHADOS: ninguém se cadastra, mesmo com o código.'}
+            </p>
+            {urlDoQr != null ? <img src={urlDoQr} alt={`QR code do código ${codigo.dados.codigo}`} width={220} height={220} /> : null}
+            <div className="linha">
+              <Botao
+                aoClicar={async () => {
+                  try {
+                    await api.abrirPedidos(condominioId, codigo.dados?.pedidosAbertos !== true);
+                    codigo.recarregar();
+                  } catch (e: unknown) {
+                    falhou(e);
+                  }
+                }}
+              >
+                {codigo.dados.pedidosAbertos ? 'Fechar os pedidos' : 'Abrir os pedidos'}
+              </Botao>
+              <Botao
+                aoClicar={async () => {
+                  try {
+                    await api.girarCodigo(condominioId);
+                    setAviso({ texto: 'Código novo gerado. O anterior não vale mais — avise o condomínio.', gravidade: 'ATENCAO' });
+                    codigo.recarregar();
+                  } catch (e: unknown) {
+                    falhou(e);
+                  }
+                }}
+              >
+                Gerar um código novo
+              </Botao>
+            </div>
+          </>
+        )}
+        <Aviso texto={codigo.erro} gravidade="GRAVE" />
+      </Cartao>
+
+      <Cartao titulo={`Pedidos de cadastro (${lista.length})`}>
+        {lista.length === 0 ? <Vazio>Nenhum pedido esperando.</Vazio> : null}
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Quem</th>
+              <th scope="col">Apartamento</th>
+              <th scope="col">Vínculo</th>
+              <th scope="col">Pediu em</th>
+              <th scope="col">Decidir</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lista.map((p) => (
+              <tr key={p.id}>
+                <td>
+                  <strong>{p.usuario.nome}</strong>
+                  <br />
+                  <span className="fraco">{p.usuario.email}</span>
+                </td>
+                <td>
+                  <Escolha
+                    rotulo="Apartamento"
+                    valor={destinos[p.id] ?? p.unidade?.id ?? p.unidadeId}
+                    aoMudar={(v) => setDestinos((d) => ({ ...d, [p.id]: v }))}
+                    opcoes={(unidades.dados ?? []).map((u) => ({ valor: u.id, texto: rotuloDaUnidade(u) }))}
+                  />
+                </td>
+                <td>{p.tipo === 'TITULAR' ? 'Titular' : 'Mora junto'}</td>
+                <td>{new Date(p.criadoEm).toLocaleString('pt-BR')}</td>
+                <td>
+                  <Botao
+                    className="confirmar"
+                    aoClicar={async () => {
+                      try {
+                        await api.aprovarPedido(condominioId, p.id, destinos[p.id] ?? p.unidade?.id ?? p.unidadeId);
+                        setAviso({ texto: `${p.usuario.nome} agora é morador.`, gravidade: 'OK' });
+                        recarregar();
+                      } catch (e: unknown) {
+                        falhou(e);
+                      }
+                    }}
+                  >
+                    Aprovar
+                  </Botao>
+                  <Campo
+                    rotulo="Motivo da recusa"
+                    valor={motivos[p.id] ?? ''}
+                    aoMudar={(v) => setMotivos((m) => ({ ...m, [p.id]: v }))}
+                  />
+                  <Botao
+                    className="negar"
+                    desabilitado={(motivos[p.id] ?? '').trim().length < 3}
+                    aoClicar={async () => {
+                      try {
+                        await api.recusarPedido(condominioId, p.id, (motivos[p.id] ?? '').trim());
+                        setAviso({ texto: 'Pedido recusado. A pessoa recebeu o motivo.', gravidade: 'ATENCAO' });
+                        recarregar();
+                      } catch (e: unknown) {
+                        falhou(e);
+                      }
+                    }}
+                  >
+                    Recusar
+                  </Botao>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <Aviso texto={aviso?.texto ?? erro} gravidade={aviso?.gravidade ?? 'GRAVE'} />
       </Cartao>
     </>
   );
@@ -598,7 +768,7 @@ export function Historico({ condominioId }: { condominioId: string }) {
       }), [condominioId, aplicado]));
   const [aviso, setAviso] = useState<string | null>(null);
   // O nome do portão vem do cadastro; o evento guarda só o id.
-  const portoes = useDados<{ id: string; nome: string; sentido: string; ativo: boolean; abrePeloLaco: boolean }[]>(
+  const portoes = useDados<Portao[]>(
     useCallback(() => api.portoes(condominioId), [condominioId]),
   );
 
@@ -801,62 +971,26 @@ export function AcessoDaPortaria({ condominioId }: { condominioId: string }) {
 
 // --- portões ----------------------------------------------------------------
 
+/**
+ * Só leitura. Portão é instalação física (câmera, controladora, fiação) e entra
+ * no contrato: quem cadastra é a plataforma, na implantação. A API também não
+ * deixa a gestão criar — esta tela só não oferece o que daria erro.
+ */
 export function Portoes({ condominioId }: { condominioId: string }) {
-  const { dados, erro, recarregar } = useDados<{ id: string; nome: string; sentido: string; ativo: boolean; abrePeloLaco: boolean }[]>(
-    useCallback(() => api.portoes(condominioId), [condominioId]));
-  const [nome, setNome] = useState('');
-  const [sentido, setSentido] = useState('ENTRADA');
-  const [laco, setLaco] = useState('nao');
-  const [aviso, setAviso] = useState<{ texto: string; gravidade: Gravidade } | null>(null);
+  const { dados, erro } = useDados<Portao[]>(useCallback(() => api.portoes(condominioId), [condominioId]));
 
   return (
     <>
-      <Cartao titulo="Novo portão">
-        <p className="fraco">
-          "Abre pelo laço" significa que a central do portão abre sozinha quando o carro chega — típico da saída. Nesses
-          portões o software só registra a passagem; ele não comanda.
-        </p>
-        <div className="linha">
-          <Campo rotulo="Nome" valor={nome} aoMudar={setNome} obrigatorio />
-          <Escolha
-            rotulo="Sentido"
-            valor={sentido}
-            aoMudar={setSentido}
-            opcoes={[
-              { valor: 'ENTRADA', texto: 'Entrada' },
-              { valor: 'SAIDA', texto: 'Saída' },
-            ]}
-          />
-          <Escolha
-            rotulo="Abre pelo laço"
-            valor={laco}
-            aoMudar={setLaco}
-            opcoes={[
-              { valor: 'nao', texto: 'Não: o software comanda' },
-              { valor: 'sim', texto: 'Sim: a central abre sozinha' },
-            ]}
-          />
-          <Botao
-            className="confirmar"
-            desabilitado={nome.trim().length < 2}
-            aoClicar={async () => {
-              try {
-                await api.criarPortao(condominioId, nome.trim(), sentido, laco === 'sim');
-                setAviso({ texto: 'Portão criado.', gravidade: 'OK' });
-                setNome('');
-                recarregar();
-              } catch (e: unknown) {
-                setAviso({ texto: e instanceof Error ? e.message : 'Falha ao criar.', gravidade: 'GRAVE' });
-              }
-            }}
-          >
-            Criar
-          </Botao>
-        </div>
-        <Aviso texto={aviso?.texto ?? null} gravidade={aviso?.gravidade} />
-      </Cartao>
       <Aviso texto={erro} gravidade="GRAVE" />
       <Cartao titulo={`Portões (${dados?.length ?? 0})`}>
+        <p className="fraco">
+          Os portões são cadastrados pela equipe de instalação, conforme o contrato: cada um tem câmera e controladora
+          próprias no local. Para incluir ou mudar um portão, fale com o suporte.
+        </p>
+        <p className="fraco">
+          "Abre pelo laço" quer dizer que a central do portão abre sozinha quando o carro chega — típico da saída. Nesses
+          portões o software só registra a passagem; ele não comanda.
+        </p>
         {dados != null && dados.length === 0 ? <Vazio>Nenhum portão cadastrado.</Vazio> : null}
         <table>
           <thead>

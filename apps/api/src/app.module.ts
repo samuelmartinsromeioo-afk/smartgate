@@ -7,6 +7,7 @@ import { CONFIG, type Config } from './nucleo/config.js';
 import { AutenticacaoGuard, LimiteGuard } from './nucleo/http/guardas.js';
 import { AuthController } from './modulos/auth/auth.controller.js';
 import { AuthService } from './modulos/auth/auth.service.js';
+import { ContaService } from './modulos/auth/conta.service.js';
 import { RecuperacaoService } from './modulos/auth/recuperacao.service.js';
 import { EmailService } from './modulos/email/email.service.js';
 import { CondominioController } from './modulos/plataforma/condominio.controller.js';
@@ -34,6 +35,7 @@ export function criarAppModule(config: Config) {
     providers: [
       AuthService,
       RecuperacaoService,
+      ContaService,
       EmailService,
       // Ordem importa: limite antes de autenticação (barra força bruta sem tocar no banco).
       { provide: APP_GUARD, useClass: LimiteGuard },

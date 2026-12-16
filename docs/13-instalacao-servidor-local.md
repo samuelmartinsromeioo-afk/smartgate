@@ -14,7 +14,7 @@
 | | |
 |---|---|
 | Acesso ao painel da plataforma | para gerar o token de instalação |
-| O `portaoId` de cada portão | aparece no painel do condomínio, em Portões |
+| O `portaoId` de cada portão | aparece no painel da plataforma: Condomínios → escolha o condomínio → Portões do contrato |
 | IP da controladora | definido na instalação elétrica |
 | IP de cada câmera | definido na configuração de rede |
 | Senha do banco do servidor local | você define agora, no passo 2 |

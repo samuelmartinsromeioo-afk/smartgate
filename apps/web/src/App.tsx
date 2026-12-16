@@ -11,7 +11,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { type CondominioDaLista, type Eu, api, avisarQuandoPerderSessao, guardarAcesso, renovar } from './api.js';
 import { Entrar } from './Entrar.js';
-import { AcessoDaPortaria, Auditoria, Configuracao, Historico, Moradores, Painel, Portoes, Unidades, Veiculos, Visitantes } from './condominio.js';
+import { AcessoDaPortaria, Auditoria, Configuracao, Historico, Moradores, Painel, PedidosDeCadastro, Portoes, Unidades, Veiculos, Visitantes } from './condominio.js';
 import { AuditoriaDaPlataforma, Condominios, VisaoGeral } from './plataforma.js';
 import { Aviso, Escolha, Selo } from './comum.js';
 
@@ -189,7 +189,12 @@ export function App() {
           <>
             {secao === 'painel' ? <Painel condominioId={condominioId} /> : null}
             {secao === 'unidades' ? <Unidades condominioId={condominioId} /> : null}
-            {secao === 'moradores' ? <Moradores condominioId={condominioId} /> : null}
+            {secao === 'moradores' ? (
+              <>
+                <PedidosDeCadastro condominioId={condominioId} />
+                <Moradores condominioId={condominioId} />
+              </>
+            ) : null}
             {secao === 'veiculos' ? <Veiculos condominioId={condominioId} /> : null}
             {secao === 'visitantes' ? <Visitantes condominioId={condominioId} /> : null}
             {secao === 'historico' ? <Historico condominioId={condominioId} /> : null}

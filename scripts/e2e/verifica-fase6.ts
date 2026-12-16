@@ -73,7 +73,7 @@ async function main(): Promise<void> {
   const morador = await http('POST', `${base}/moradores`, { unidadeId: A101, nome: 'Morador', email: emailDe('f6-morador'), tipo: 'TITULAR' }, admin);
   await entrar(emailDe('f6-morador'), morador.corpo.senhaInicial);
   await http('POST', `${base}/veiculos`, { unidadeId: A101, placa: 'ABC1D23', cor: 'prata', categoria: 'CARRO' }, admin);
-  const portao = await http('POST', `${base}/portoes`, { nome: 'Portão social', sentido: 'ENTRADA' }, admin);
+  const portao = await http('POST', `/plataforma/condominios/${C}/portoes`, { nome: 'Portão social', sentido: 'ENTRADA' }, superToken);
   const PORTAO = portao.corpo.id as string;
 
   // Confiança média força o caso para a portaria: é o que queremos testar.

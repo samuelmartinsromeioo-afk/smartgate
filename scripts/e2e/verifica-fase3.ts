@@ -65,7 +65,26 @@ async function main(): Promise<void> {
   const B201 = await un('B', '201');
   confere('gestão cria unidades', [A101, A102, B201].every((x) => typeof x === 'string'));
   confere('unidade repetida dá 409', (await http('POST', `${base}/unidades`, { bloco: 'A', numero: '101' }, admin)).status === 409);
-  await http('POST', `${base}/portoes`, { nome: 'Entrada principal', sentido: 'ENTRADA' }, admin);
+
+  // Portão é instalação física e entra no contrato: só a plataforma cadastra.
+  secao('Portões: a plataforma cadastra, a gestão só vê');
+  const versaoAntes = (await comoPlataforma((tx) => tx.condominio.findUniqueOrThrow({ where: { id: C } }))).versaoDosCadastros;
+  const pelaGestao = await http('POST', `${base}/portoes`, { nome: 'Portão do síndico', sentido: 'ENTRADA' }, admin);
+  confere('gestão não cria portão (a rota não existe mais)', pelaGestao.status === 404, { status: pelaGestao.status, corpo: pelaGestao.corpo });
+  const gestaoNaPlataforma = await http('POST', `/plataforma/condominios/${C}/portoes`, { nome: 'Portão do síndico', sentido: 'ENTRADA' }, admin);
+  confere('gestão não usa a rota da plataforma (403)', gestaoNaPlataforma.status === 403, { status: gestaoNaPlataforma.status, corpo: gestaoNaPlataforma.corpo });
+  const pelaPlataforma = await http('POST', `/plataforma/condominios/${C}/portoes`, { nome: 'Entrada principal', sentido: 'ENTRADA' }, superToken);
+  confere('plataforma cadastra o portão', pelaPlataforma.status === 201 && pelaPlataforma.corpo.abrePeloLaco === false, pelaPlataforma.corpo);
+  const versaoDepois = (await comoPlataforma((tx) => tx.condominio.findUniqueOrThrow({ where: { id: C } }))).versaoDosCadastros;
+  confere('cadastrar portão sobe a versão dos cadastros (vai no pacote)', versaoDepois === versaoAntes + 1, { versaoAntes, versaoDepois });
+  const repetido = await http('POST', `/plataforma/condominios/${C}/portoes`, { nome: 'entrada PRINCIPAL', sentido: 'ENTRADA' }, superToken);
+  confere('nome de portão repetido dá 409', repetido.status === 409, { status: repetido.status, corpo: repetido.corpo });
+  const vistosPelaGestao = (await http('GET', `${base}/portoes`, undefined, admin)).corpo as { id: string; nome: string }[];
+  confere('gestão vê só o portão da plataforma', vistosPelaGestao.length === 1 && vistosPelaGestao[0]?.id === pelaPlataforma.corpo.id, vistosPelaGestao);
+  const vistosPelaPlataforma = (await http('GET', `/plataforma/condominios/${C}/portoes`, undefined, superToken)).corpo as { id: string }[];
+  confere('plataforma lista os portões do condomínio', vistosPelaPlataforma.length === 1, vistosPelaPlataforma);
+  const audPortao = await comoPlataforma((tx) => tx.registroDeAuditoria.findFirst({ where: { condominioId: C, acao: 'PORTAO_CRIADO' } }));
+  confere('cadastro do portão fica na auditoria', audPortao?.entidadeId === pelaPlataforma.corpo.id, audPortao);
 
   const morador = async (quem: string, unidadeId: string, tipo = 'TITULAR') => {
     const r = await http('POST', `${base}/moradores`, { email: emailDe(quem), nome: quem, unidadeId, tipo }, admin);

@@ -4,7 +4,24 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**', '**/coverage/**', '**/prisma/migrations/**', '**/generated/**', '**/gerado/**', 'credenciais/**', 'dados-locais/**', '**/.venv/**', '**/__pycache__/**'] },
+  {
+    ignores: [
+      '**/dist/**',
+      '**/node_modules/**',
+      '**/coverage/**',
+      '**/prisma/migrations/**',
+      '**/generated/**',
+      '**/gerado/**',
+      'credenciais/**',
+      'dados-locais/**',
+      '**/.venv/**',
+      '**/__pycache__/**',
+      // O aplicativo de celular tem o próprio ESLint e o próprio TypeScript
+      // (Expo SDK 58 fixa a versão dele). `npm run ci` roda os dois — ver
+      // scripts/ci-celular.mjs.
+      'apps/celular/**',
+    ],
+  },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
   {

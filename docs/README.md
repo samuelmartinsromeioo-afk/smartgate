@@ -1,6 +1,6 @@
 # Documentação do SmartGate
 
-> São 31 documentos. Este índice existe para você não precisar abrir todos para
+> São 32 documentos. Este índice existe para você não precisar abrir todos para
 > achar um. O critério do §23 é duro — *"outro profissional consegue manter o
 > sistema só com essa documentação"* — e um índice é parte de cumpri-lo.
 
@@ -15,6 +15,7 @@
 | **Vai programar nele** | [02 Arquitetura](02-arquitetura.md) → [28 Diagramas](28-diagramas.md) → [29 APIs](29-api.md) → o relatório da fase que você vai mexer |
 | **Vai auditar a segurança** | [23 Política de segurança](23-politica-de-seguranca.md) → [10 Fase 7](10-fase7-seguranca.md) → [11 Relatório de homologação](11-homologacao.md) → [25 Incidentes](25-resposta-a-incidentes.md) |
 | **Quer saber quem pode o quê** | [30 Papéis e permissões](30-papeis-e-permissoes.md) — e, nele, o caminho de um condomínio novo |
+| **Vai usar o aplicativo de celular** | [31 Aplicativo de celular](31-aplicativo-celular.md) |
 | **É síndico, porteiro ou morador** | O seu manual: [15](15-manual-do-sindico.md) · [14](14-manual-do-porteiro.md) · [16](16-manual-do-morador.md) |
 | **Vai assumir isto de outra pessoa** | [00 Prompt mestre](00-prompt-mestre.md) → [02 Arquitetura](02-arquitetura.md) → [11 Homologação](11-homologacao.md) → [27 Fase 8 §7](27-fase8-implantacao.md) (o que falta) |
 
@@ -64,6 +65,7 @@
 | [16 Manual do morador](16-manual-do-morador.md) | Veículos, visitantes, histórico, avisos |
 | [17 Manual do superadministrador](17-manual-do-superadministrador.md) | A plataforma |
 | [30 Papéis e permissões](30-papeis-e-permissoes.md) | **Quem pode o quê**, a linha entre plataforma e síndico, e um condomínio novo do zero ao portão abrindo |
+| [31 Aplicativo de celular](31-aplicativo-celular.md) | O app do síndico (Expo): abrir no Expo Go, gerar o APK, e as armadilhas do monorepo |
 
 ### Operar
 

@@ -49,49 +49,71 @@ model Condominio {
   situacao           SituacaoDoCondominio @default(ATIVO)
   /// Sobe a cada mudança de cadastro: é a versão do pacote entregue ao servidor local.
   versaoDosCadastros Int                  @default(1) @map("versao_dos_cadastros")
+  /// Código que o morador digita para pedir entrada. Fica no mural ou no grupo
+  /// do condomínio. Nulo = ainda não foi gerado. Girar invalida o anterior, que
+  /// é o que resolve "o código vazou no grupo errado".
+  codigoDeEntrada    String?              @unique @map("codigo_de_entrada")
+  codigoGeradoEm     DateTime?            @map("codigo_gerado_em") @db.Timestamptz(3)
+  /// O síndico pode fechar os pedidos sem trocar o código (fim da temporada de
+  /// mudanças, por exemplo). Fechado, o código existe e não serve para nada.
+  pedidosAbertos     Boolean              @default(true) @map("pedidos_abertos")
   configuracao       Json                 @default("{}")
   criadoEm           DateTime             @default(now()) @map("criado_em") @db.Timestamptz(3)
   atualizadoEm       DateTime             @updatedAt @map("atualizado_em") @db.Timestamptz(3)
 
-  papeis           PapelDoUsuario[]
-  servidoresLocais ServidorLocal[]
-  eventos          EventoRecebido[]
-  unidades         Unidade[]
-  portoes          Portao[]
-  senhasDaPortaria SenhaDaPortaria[]
+  papeis            PapelDoUsuario[]
+  servidoresLocais  ServidorLocal[]
+  eventos           EventoRecebido[]
+  unidades          Unidade[]
+  portoes           Portao[]
+  senhasDaPortaria  SenhaDaPortaria[]
+  pedidosDeCadastro PedidoDeCadastro[]
 
   @@map("condominiums")
 }
 
 model Usuario {
-  id                   String            @id @default(uuid()) @db.Uuid
-  email                String            @unique
-  nome                 String
-  senhaHash            String            @map("senha_hash")
-  situacao             SituacaoDoUsuario @default(ATIVO)
-  falhasDeLogin        Int               @default(0) @map("falhas_de_login")
-  bloqueadoAte         DateTime?         @map("bloqueado_ate") @db.Timestamptz(3)
+  id                    String            @id @default(uuid()) @db.Uuid
+  email                 String            @unique
+  nome                  String
+  senhaHash             String            @map("senha_hash")
+  situacao              SituacaoDoUsuario @default(ATIVO)
+  falhasDeLogin         Int               @default(0) @map("falhas_de_login")
+  bloqueadoAte          DateTime?         @map("bloqueado_ate") @db.Timestamptz(3)
   /// Segredo TOTP cifrado (AES-256-GCM, CHAVE_DE_CIFRA).
-  mfaSegredo           String?           @map("mfa_segredo")
-  mfaSegredoPendente   String?           @map("mfa_segredo_pendente")
-  mfaAtivadoEm         DateTime?         @map("mfa_ativado_em") @db.Timestamptz(3)
+  mfaSegredo            String?           @map("mfa_segredo")
+  mfaSegredoPendente    String?           @map("mfa_segredo_pendente")
+  mfaAtivadoEm          DateTime?         @map("mfa_ativado_em") @db.Timestamptz(3)
   /// Último contador TOTP aceito: impede reusar o mesmo código na janela.
-  mfaUltimoContador    Int?              @map("mfa_ultimo_contador")
+  mfaUltimoContador     Int?              @map("mfa_ultimo_contador")
   /// HMAC dos códigos de recuperação ainda não usados.
-  codigosDeRecuperacao String[]          @default([]) @map("codigos_de_recuperacao")
+  codigosDeRecuperacao  String[]          @default([]) @map("codigos_de_recuperacao")
   /// Quais avisos esta pessoa quer receber (§17). Ausente = todos. Só vale
   /// para aviso de prioridade NORMAL: emergência e indício de clone não se
   /// desligam — quem precisa saber precisa saber.
-  preferenciasDeAviso  Json?             @map("preferencias_de_aviso")
-  criadoEm             DateTime          @default(now()) @map("criado_em") @db.Timestamptz(3)
-  atualizadoEm         DateTime          @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  preferenciasDeAviso   Json?             @map("preferencias_de_aviso")
+  /// Quando a pessoa provou que o endereço é dela. Conta criada pela gestão
+  /// nasce confirmada (quem criou já conhece a pessoa); conta criada pela
+  /// própria pessoa, não — e sem confirmar ela não pede entrada em condomínio.
+  emailConfirmadoEm     DateTime?         @map("email_confirmado_em") @db.Timestamptz(3)
+  /// SHA-256 do código de 6 números enviado por e-mail. O código nunca é
+  /// guardado, pela mesma razão do token de recuperação.
+  codigoDeEmailHash     String?           @map("codigo_de_email_hash")
+  codigoDeEmailExpiraEm DateTime?         @map("codigo_de_email_expira_em") @db.Timestamptz(3)
+  /// Aceite dos termos (docs/22). Guardar QUANDO e QUAL versão é o que permite
+  /// responder "o que esta pessoa aceitou" meses depois.
+  termosAceitosEm       DateTime?         @map("termos_aceitos_em") @db.Timestamptz(3)
+  termosAceitosVersao   String?           @map("termos_aceitos_versao")
+  criadoEm              DateTime          @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm          DateTime          @updatedAt @map("atualizado_em") @db.Timestamptz(3)
 
-  papeis           PapelDoUsuario[]
-  senhasDaPortaria SenhaDaPortaria[]
-  sessoes          Sessao[]
-  moradias         Morador[]
-  dispositivos     Dispositivo[]
-  recuperacoes     PedidoDeRecuperacao[]
+  papeis            PapelDoUsuario[]
+  senhasDaPortaria  SenhaDaPortaria[]
+  sessoes           Sessao[]
+  moradias          Morador[]
+  dispositivos      Dispositivo[]
+  recuperacoes      PedidoDeRecuperacao[]
+  pedidosDeCadastro PedidoDeCadastro[]
 
   @@map("users")
 }
@@ -338,26 +360,76 @@ enum Sentido {
 }
 
 model Unidade {
-  id           String            @id @default(uuid()) @db.Uuid
-  condominioId String            @map("condominium_id") @db.Uuid
+  id               String            @id @default(uuid()) @db.Uuid
+  condominioId     String            @map("condominium_id") @db.Uuid
   /// Bloco ou torre; vazio em condomínio de casas.
-  bloco        String            @default("")
-  numero       String
-  situacao     SituacaoDaUnidade @default(ATIVA)
-  observacoes  String?
-  criadoEm     DateTime          @default(now()) @map("criado_em") @db.Timestamptz(3)
-  atualizadoEm DateTime          @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  bloco            String            @default("")
+  numero           String
+  situacao         SituacaoDaUnidade @default(ATIVA)
+  observacoes      String?
+  /// Exceção ao limite do condomínio: apartamento com duas vagas. Nulo = segue
+  /// `veiculosPorUnidade` da configuração; 0 seria "nenhum carro", então o
+  /// mínimo aceito na API é 1.
+  limiteDeVeiculos Int?              @map("limite_de_veiculos")
+  criadoEm         DateTime          @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm     DateTime          @updatedAt @map("atualizado_em") @db.Timestamptz(3)
 
   condominio Condominio             @relation(fields: [condominioId], references: [id], onDelete: Restrict)
   moradores  Morador[]
   veiculos   Veiculo[]
   liberacoes LiberacaoDeVisitante[]
+  pedidos    PedidoDeCadastro[]
 
   @@unique([condominioId, bloco, numero])
   @@map("units")
 }
 
 /// Vínculo pessoa ↔ unidade.
+enum SituacaoDoPedido {
+  PENDENTE
+  APROVADO
+  RECUSADO
+}
+
+/// Pedido de uma pessoa para entrar num condomínio como morador.
+///
+/// É tabela própria, e não um Morador inativo nem um papel "pendente", por
+/// segurança: enquanto o pedido está aqui, a pessoa NÃO TEM PAPEL no
+/// condomínio. Então carro, visitante e histórico respondem 403 pela mesma
+/// trava que já existe (`exigirPerfil`), e não por uma checagem nova que
+/// alguém possa esquecer de pôr numa rota futura.
+model PedidoDeCadastro {
+  id                String           @id @default(uuid()) @db.Uuid
+  condominioId      String           @map("condominium_id") @db.Uuid
+  usuarioId         String           @map("user_id") @db.Uuid
+  /// A unidade que a PESSOA escolheu. O síndico pode corrigir ao aprovar, e
+  /// por isso a unidade aprovada é guardada à parte: a divergência entre as
+  /// duas é informação (quem errou o apartamento).
+  unidadeId         String           @map("unit_id") @db.Uuid
+  tipo              TipoDeMorador    @default(TITULAR)
+  situacao          SituacaoDoPedido @default(PENDENTE)
+  /// Motivo da recusa, escrito pelo síndico. O morador LÊ isto no aplicativo,
+  /// então é texto para pessoa, não código.
+  motivo            String?
+  decididoPor       String?          @map("decidido_por") @db.Uuid
+  decididoEm        DateTime?        @map("decidido_em") @db.Timestamptz(3)
+  unidadeAprovadaId String?          @map("approved_unit_id") @db.Uuid
+  /// De onde o pedido partiu, para a detecção de abuso (§14).
+  ip                String?
+  criadoEm          DateTime         @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm      DateTime         @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+
+  condominio Condominio @relation(fields: [condominioId], references: [id], onDelete: Cascade)
+  usuario    Usuario    @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  unidade    Unidade    @relation(fields: [unidadeId], references: [id], onDelete: Restrict)
+
+  /// Um pedido PENDENTE por pessoa em cada condomínio. O índice parcial é o que
+  /// garante isso no banco — duas telas abertas não viram dois pedidos.
+  @@index([condominioId, situacao, criadoEm])
+  @@index([usuarioId])
+  @@map("membership_requests")
+}
+
 model Morador {
   id           String            @id @default(uuid()) @db.Uuid
   condominioId String            @map("condominium_id") @db.Uuid

@@ -53,6 +53,10 @@ export const LIMIARES = {
   travessias: 3,
   /** Liberações de visitante criadas pela mesma unidade na janela. */
   visitantesPorUnidade: 10,
+  /** Pedidos de cadastro no mesmo condomínio na janela. */
+  pedidosDeCadastro: 15,
+  /** Códigos de condomínio errados tentados pela mesma pessoa na janela. */
+  codigosErrados: 5,
 } as const;
 
 export interface Achado {
@@ -77,6 +81,8 @@ export class VigilanciaService implements OnApplicationBootstrap, OnModuleDestro
    * Um registro por minuto por par basta para a varredura enxergar o padrão.
    */
   private readonly ultimaTravessia = new Map<string, number>();
+  /** Mesma ideia da travessia, para quem erra o código do condomínio. */
+  private readonly ultimoCodigoErrado = new Map<string, number>();
 
   constructor(private readonly banco: BancoService) {}
 
@@ -126,6 +132,31 @@ export class VigilanciaService implements OnApplicationBootstrap, OnModuleDestro
     }
   }
 
+  /**
+   * Registra que alguém tentou um código de condomínio que não existe.
+   *
+   * O código tem 31^8 combinações, então varrer por força bruta é inviável — mas
+   * quem tenta mesmo assim é alguém procurando quais condomínios existem, que é
+   * a "enumeração de condomínio" do §14. Fora da transação, pelo mesmo motivo da
+   * travessia: o 404 desfaz a transação e levaria o registro junto.
+   */
+  async registrarCodigoErrado(usuarioId: string, ip: string | null): Promise<void> {
+    const agora = Date.now();
+    const ultima = this.ultimoCodigoErrado.get(usuarioId) ?? 0;
+    if (agora - ultima < 60_000) return;
+    this.ultimoCodigoErrado.set(usuarioId, agora);
+    if (this.ultimoCodigoErrado.size > 10_000) {
+      for (const [k, v] of this.ultimoCodigoErrado) if (agora - v > 3_600_000) this.ultimoCodigoErrado.delete(k);
+    }
+    try {
+      await this.banco.comPlataforma('registrar código de condomínio errado', (tx) =>
+        auditar(tx, { acao: 'CODIGO_DE_CONDOMINIO_ERRADO', autorId: usuarioId, ip }),
+      );
+    } catch (e: unknown) {
+      this.log.error(`não consegui registrar o código errado: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   /** Roda a varredura agora. Devolve os alertas que saíram. */
   async varrer(agora = new Date()): Promise<readonly Achado[]> {
     try {
@@ -138,6 +169,8 @@ export class VigilanciaService implements OnApplicationBootstrap, OnModuleDestro
         ...(await this.travessiasEntreCondominios(desde)),
         ...(await this.visitantesDemais(desde)),
         ...(await this.relogioSuspeito(desde)),
+        ...(await this.pedidosDemais(desde)),
+        ...(await this.codigosErradosDemais(desde)),
       ];
       const saiu: Achado[] = [];
       for (const a of achados) if (await this.emitir(a, agora)) saiu.push(a);
@@ -306,6 +339,55 @@ export class VigilanciaService implements OnApplicationBootstrap, OnModuleDestro
       assunto: `visitantes:${l.unit_id}`,
       titulo: 'Uma unidade liberou muitos visitantes de uma vez',
       corpo: `Uma unidade criou ${Number(l.quantas)} liberações de visitante na última hora. Pode ser mudança ou festa — ou uma conta de morador sendo usada por outra pessoa.`,
+    }));
+  }
+
+  /**
+   * Muitos pedidos de cadastro no mesmo condomínio.
+   *
+   * Pode ser prédio novo entregando as chaves — e por isso **avisa e não
+   * bloqueia**, como todo sinal daqui. Também pode ser o código tendo vazado
+   * para fora do condomínio, e aí o síndico gira o código.
+   */
+  private async pedidosDemais(desde: Date): Promise<Achado[]> {
+    const linhas = await this.banco.comPlataforma('contar pedidos de cadastro', (tx) =>
+      tx.$queryRaw<{ condominium_id: string; quantas: bigint }[]>`
+        SELECT condominium_id, COUNT(*) AS quantas
+        FROM membership_requests
+        WHERE criado_em >= ${desde}
+        GROUP BY condominium_id
+        HAVING COUNT(*) >= ${LIMIARES.pedidosDeCadastro}`,
+    );
+    return linhas.map((l) => ({
+      tipo: 'PEDIDOS_DE_CADASTRO_DEMAIS',
+      condominioId: l.condominium_id,
+      assunto: `pedidos:${l.condominium_id}`,
+      titulo: 'Muitos pedidos de cadastro de uma vez',
+      corpo: `Chegaram ${Number(l.quantas)} pedidos de cadastro na última hora. Se não for entrega de chaves, o código do condomínio pode ter saído do grupo — gere um código novo em Moradores.`,
+    }));
+  }
+
+  /**
+   * A mesma pessoa errando o código de vários condomínios: alguém procurando
+   * quais existem ("enumeração de condomínio", §14).
+   */
+  private async codigosErradosDemais(desde: Date): Promise<Achado[]> {
+    const linhas = await this.banco.comPlataforma('contar códigos errados', (tx) =>
+      tx.$queryRaw<{ autor_id: string; quantas: bigint }[]>`
+        SELECT autor_id, COUNT(*) AS quantas
+        FROM audit_logs
+        WHERE acao = 'CODIGO_DE_CONDOMINIO_ERRADO' AND criado_em >= ${desde} AND autor_id IS NOT NULL
+        GROUP BY autor_id
+        HAVING COUNT(*) >= ${LIMIARES.codigosErrados}`,
+    );
+    return linhas.map((l) => ({
+      tipo: 'CODIGOS_DE_CONDOMINIO_ERRADOS',
+      // Da plataforma: não se sabe de qual condomínio a pessoa está atrás, e é
+      // exatamente isso que torna o sinal interessante.
+      condominioId: null,
+      assunto: `codigos-errados:${l.autor_id}`,
+      titulo: 'Alguém procurando condomínios pelo código',
+      corpo: `Uma conta errou o código de condomínio ${Number(l.quantas)} vezes na última hora. Pode ser alguém tentando descobrir quais condomínios existem no sistema.`,
     }));
   }
 

@@ -48,6 +48,16 @@ renovação dura 30 dias, **gira a cada uso**, e vai num cookie `HttpOnly`,
 | POST | `/auth/redefinir` | sim | 10 | `{token, senha, codigo?}`. Quem tem MFA precisa do `codigo` |
 | POST | `/auth/senha` | não | 10 | `{senhaAtual, senhaNova}`. Exige a senha atual |
 | GET | `/auth/eu` | não | — | Quem sou eu e quais são meus papéis |
+| POST | `/auth/criar-conta` | sim | 5 | `{nome, email, senha, aceitouOsTermos: true}`. **Sempre 204**, com ou sem conta no endereço. A conta nasce **sem papel nenhum** |
+| POST | `/auth/confirmar-email` | sim | 10 | `{email, codigo}` de 6 números, válido por 30 min |
+| POST | `/auth/reenviar-codigo` | sim | 3 | `{email}`. **Sempre 204** |
+| GET | `/auth/termos` | sim | — | Versão dos termos que o aplicativo deve mostrar |
+
+> `POST /auth/criar-conta` responde **igual** para endereço com e sem conta, pelo
+> mesmo motivo do `/auth/recuperar`: responder diferente faria da rota um
+> verificador de quem tem conta no SmartGate. Quem já tem conta recebe um e-mail
+> avisando que alguém tentou — a pessoa certa fica sabendo, e quem tentou não
+> descobre nada.
 
 > `POST /auth/recuperar` responde 204 para endereço com e sem conta, com o mesmo
 > corpo. Se respondesse diferente, a rota viraria um verificador de quem mora no
@@ -60,6 +70,7 @@ Sempre filtrado pelo usuário da sessão; não há parâmetro de usuário.
 | Método | Rota | O que faz |
 |---|---|---|
 | GET | `/eu/condominios` | Meus condomínios, papéis e unidades |
+| GET | `/eu/pedidos` | Meus pedidos de cadastro: situação, data e o **motivo da recusa** |
 | GET | `/eu/notificacoes` | Minha caixa de avisos (`?naoLidas=true`) |
 | POST | `/eu/notificacoes/:id/lida` | Marca como lido. **204 mesmo se o aviso não for meu** — e não marca nada. Responder diferente revelaria que o aviso existe |
 | GET | `/eu/preferencias` | Quais avisos eu quero receber |
@@ -86,11 +97,34 @@ linha de outro.
 | GET | `/unidades` | qualquer | Lista |
 | POST | `/unidades` | gestão | `{bloco, numero}` |
 | PATCH | `/unidades/:id` | gestão | Altera |
-| GET | `/portoes` | qualquer | Lista |
-| POST | `/portoes` | gestão | `{nome, sentido}` |
+| GET | `/portoes` | gestão, portaria | Lista. **Só leitura**: portão é cadastrado pela plataforma (`/plataforma/condominios/:id/portoes`) |
 | GET | `/equipamentos` | gestão | O que o servidor local relatou |
+| GET | `/posso` | qualquer papel | **O que esta pessoa pode fazer**, com números prontos: visitante ligado, limite de carros da unidade, quantos já tem, quantos cabem. Existe para o aplicativo não oferecer botão que vai dar erro — é conveniência de tela, não autorização |
 | GET | `/configuracao` | gestão | As regras do condomínio |
 | PUT | `/configuracao` | gestão | Parcial. Sobe a versão do pacote |
+
+#### Pedidos de cadastro (autocadastro do morador)
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| POST | `/condominios/por-codigo` | autenticado | `{codigo}`. Devolve **só** `condominioId`, `nome` e `unidades`. Limite 10/min |
+| POST | `/pedidos` | autenticado, e-mail confirmado | `{unidadeId, tipo}`. **Um pendente por pessoa** em cada condomínio |
+| GET | `/pedidos` | gestão | A fila. `?situacao=PENDENTE\|APROVADO\|RECUSADO\|TODOS` |
+| POST | `/pedidos/:id/aprovar` | gestão | Cria morador **e** o papel MORADOR numa transação. `{unidadeId?}` corrige o apartamento |
+| POST | `/pedidos/:id/recusar` | gestão | `{motivo}` de 3 a 300 letras. **O morador lê este texto** |
+| GET/POST | `/codigo-de-entrada` | gestão | Ver e girar. Girar **invalida o anterior na hora** |
+| POST | `/codigo-de-entrada/abertura` | gestão | `{pedidosAbertos}`. Fecha sem trocar o código |
+
+> **Não existe lista nem busca de condomínios**, e não deve passar a existir: ela
+> entregaria quem são os clientes do produto. `por-codigo` é **POST** porque em
+> GET o código iria para o log do servidor, o histórico do navegador e o
+> `referer`. Código inexistente, condomínio desativado e pedidos fechados
+> respondem **o mesmo 404, com a mesma mensagem** — distinguir seria um oráculo
+> para varrer o espaço de códigos.
+>
+> Enquanto o pedido está pendente a pessoa **não tem papel** no condomínio, então
+> carro, visitante e histórico respondem 403 pela trava que já existe. Não há
+> checagem nova que alguém possa esquecer numa rota futura.
 
 #### Moradores
 
@@ -105,7 +139,7 @@ linha de outro.
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
 | GET | `/veiculos` | todos | Morador vê a própria unidade. `?unidadeId=`, `?situacao=`, `?placa=` |
-| POST | `/veiculos` | gestão, morador | Gestão cria **ATIVO**; morador cria **PENDENTE** |
+| POST | `/veiculos` | gestão, morador | Gestão cria **ATIVO**; morador cria **PENDENTE**. Recusa com **409** acima de `veiculosPorUnidade` |
 | POST | `/veiculos/:id/aprovar` | **gestão** | Morador não aprova o próprio |
 | POST | `/veiculos/:id/bloquear` | gestão | `{motivo, ate?}`. Sem `ate`, permanente |
 | POST | `/veiculos/:id/desbloquear` | gestão | — |
@@ -164,13 +198,16 @@ linha de outro.
 | POST | `/plataforma/condominios/:id/usuarios` | Cria com papel; a senha inicial volta uma vez |
 | POST | `/plataforma/condominios/:id/servidores-locais` | Gera o **token de instalação** (uma vez, 24 h) |
 | GET | `/plataforma/condominios/:id/servidores-locais` | Lista |
+| GET | `/plataforma/condominios/:id/portoes` | Lista os portões, com o id que vai no `portoes.json` |
+| POST | `/plataforma/condominios/:id/portoes` | `{nome, sentido, abrePeloLaco?}`. Cadastra um portão do contrato. Sobe a versão dos cadastros. Nome repetido no condomínio: **409** |
 | POST | `/plataforma/servidores-locais/:id/revogar` | A conexão cai **na hora** |
 | GET | `/plataforma/auditoria` | Auditoria da plataforma. Alertas aparecem como `ALERTA_*` |
 | POST | `/plataforma/manutencao/retencao` · `/avisos` · `/push` · `/vigilancia` | Roda agora o que roda sozinho |
 
 > O superadministrador **não** entra nas rotas de condomínio: elas exigem papel
 > *naquele* condomínio, e ele recebe 403. Menor privilégio também para quem é
-> dono da plataforma.
+> dono da plataforma. Portão é a exceção deliberada: é instalação e contrato, não
+> cadastro do condomínio, então tem rota própria aqui — e a gestão só lê.
 
 ### `/sync` e `/saude`
 

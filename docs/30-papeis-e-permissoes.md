@@ -38,6 +38,25 @@ da gestão.
 | `PORTEIRO` | Um condomínio | Opera a tela da guarita; decide os casos duvidosos | Não |
 | `MORADOR` | Uma ou mais unidades | Os próprios veículos, visitantes e histórico | Não |
 
+### O estado que fica entre "tem conta" e "é morador"
+
+Desde o autocadastro existe um terceiro estado, e ele é o mais importante de
+entender:
+
+| Estado | Tem papel? | O que consegue fazer |
+|---|---|---|
+| Conta criada, e-mail não confirmado | não | Nada além de confirmar o e-mail |
+| E-mail confirmado, sem pedido | não | Digitar o código de um condomínio |
+| **Pedido pendente** | **não** | **Nada.** Carro, visitante e histórico respondem 403 |
+| Pedido aprovado | `MORADOR` | A própria unidade |
+| Pedido recusado | não | Ler o motivo e pedir de novo |
+
+O pedido pendente mora em tabela própria (`pedidos_de_cadastro`), e **não** como
+morador inativo nem papel "pendente". A razão é de segurança: sem papel, o 403
+vem da trava que já existe em toda rota de condomínio. Se o pedido concedesse
+algum papel, cada rota futura precisaria lembrar de conferir — e uma delas vai
+esquecer.
+
 A pessoa pode ter mais de um papel, inclusive em condomínios diferentes. Uma
 síndica que também fica na guarita aparece uma vez só na lista da portaria, com
 os dois papéis.
@@ -64,6 +83,7 @@ os dois papéis.
 | **Criar condomínio** | Plataforma → Condomínios → Novo | `POST /plataforma/condominios` |
 | **Criar o primeiro usuário da gestão** de um condomínio | Condomínio → Usuários → Novo | `POST /plataforma/condominios/:id/usuarios` |
 | **Cadastrar servidor local** e gerar o token de instalação | Condomínio → Servidores locais | `POST /plataforma/condominios/:id/servidores-locais` |
+| **Cadastrar os portões do contrato** (nome, sentido, se abre pelo laço) e ver o id de cada um | Plataforma → Condomínios → escolha o condomínio → Portões do contrato | `GET/POST /plataforma/condominios/:id/portoes` |
 | Revogar um servidor local (a conexão cai na hora) | Condomínio → Servidores locais | `POST /plataforma/servidores-locais/:id/revogar` |
 | Suspender ou desativar um condomínio | Plataforma → Condomínios | `PATCH /plataforma/condominios/:id` |
 | Auditoria da plataforma | Plataforma → Auditoria | `GET /plataforma/auditoria` |
@@ -80,8 +100,15 @@ Isto é a parte que surpreende, então está aqui com o resultado real:
 | Tentativa | Resposta |
 |---|---|
 | Listar as unidades de um condomínio | `403 SEM_PERMISSAO` — "Você não tem acesso a este condomínio" |
-| Criar um portão num condomínio | `403` |
+| Cadastrar um veículo num condomínio | `403` |
 | Ver o histórico de passagens | `403` |
+
+> **Portão é a exceção, e de propósito.** Portão não é cadastro do condomínio:
+> é a instalação que vocês fizeram lá (câmera, controladora, fiação) e entra no
+> contrato. Por isso quem cadastra é a plataforma, pela rota dela
+> (`/plataforma/condominios/:id/portoes`), e o síndico só vê a lista. Ler
+> portões não fere a regra de cima: é nome, sentido e se abre pelo laço — sem
+> morador, placa ou passagem.
 
 O painel sabe disso: em **Condomínios → Instalar e administrar**, o botão "Abrir
 o painel deste condomínio" **só aparece se você tiver papel lá**. Sem papel, no
@@ -115,10 +142,12 @@ em seguida — é assim que uma decisão na nuvem vira comportamento no portão.
 
 | Assunto | O que pode | Rota |
 |---|---|---|
-| **Unidades e blocos** | Criar, inativar, anotar observações | `POST/PATCH /condominios/:id/unidades` |
+| **Pedidos de cadastro** | Aprovar (corrigindo o apartamento, se a pessoa errou) ou recusar com motivo | `POST /condominios/:id/pedidos/:id/aprovar` · `/recusar` |
+| **Código do condomínio** | Ver, gerar outro (o anterior cai na hora) e fechar os pedidos | `GET/POST /condominios/:id/codigo-de-entrada` |
+| **Unidades e blocos** | Criar, inativar, anotar observações, **limite de carros da unidade** | `POST/PATCH /condominios/:id/unidades` |
 | **Moradores** | Cadastrar, alterar, desligar; vê o e-mail deles | `POST/PATCH /condominios/:id/moradores` |
 | **Veículos** | Aprovar o que o morador pediu, bloquear, desbloquear, desativar, reativar, **transferir de unidade**, alterar | `POST /condominios/:id/veiculos/:v/...` |
-| **Portões** | Criar; dizer o sentido e se a central abre sozinha pelo laço | `POST /condominios/:id/portoes` |
+| **Portões** | **Só ver** a lista: nome, sentido e se a central abre sozinha pelo laço. Quem cadastra é a plataforma (§3) | `GET /condominios/:id/portoes` |
 | **Portaria** | Ver quem pode entrar na tela da guarita e **definir a senha** de cada um | `PUT /condominios/:id/portaria/usuarios/:u/senha` |
 | **Configuração** | A política do condomínio (abaixo) | `PUT /condominios/:id/configuracao` |
 | **Histórico** | Todas as passagens, de todas as unidades, e exportar CSV | `GET /condominios/:id/acessos[.csv]` |
@@ -133,6 +162,7 @@ em seguida — é assim que uma decisão na nuvem vira comportamento no portão.
 | Ajuste | O que muda |
 |---|---|
 | `aprovacaoDeVeiculo` | `GESTAO` (padrão): veículo do morador nasce pendente. `AUTOMATICA`: entra valendo |
+| `veiculosPorUnidade` | Quantos carros cada apartamento pode ter. **Padrão: sem limite.** Contam ATIVOS **e** PENDENTES — senão bastaria pedir dez de uma vez. Uma unidade pode ter exceção, para a cobertura com duas vagas |
 | `limitesDeConfianca` | A partir de que confiança da leitura o portão abre sozinho, e abaixo de que vai para a portaria |
 | `exigirDuasLeituras` | Confirmar a placa em dois quadros antes de abrir (padrão: sim) |
 | `saidaLivre` | Saída abre pelo laço, sem o software comandar |
@@ -145,6 +175,10 @@ em seguida — é assim que uma decisão na nuvem vira comportamento no portão.
 ### O que o síndico NÃO faz
 
 - **Não cria condomínio** nem cadastra servidor local — isso é da plataforma.
+- **Não cria portão.** Cada portão é câmera, controladora e fiação no local, e o
+  contrato é feito em cima da quantidade de portões. Um terceiro portão criado
+  pelo síndico num contrato de dois apareceria no painel sem nada instalado. A
+  rota antiga (`POST /condominios/:id/portoes`) não existe mais: responde 404.
 - **Não entra em outro condomínio**, nem se for síndico de dois: cada login
   enxerga um por vez, e a rota é checada por condomínio.
 - **Não apaga histórico nem auditoria.** O banco tem gatilho de
@@ -240,14 +274,17 @@ apaga dado.
 O passo a passo completo, com sistema operacional, banco e serviço que sobe
 sozinho, está em [13 Instalação](13-instalacao-servidor-local.md).
 
-### Passo 5 — Criar os portões no painel, e só então ligar a fiação
+### Passo 5 — Cadastrar os portões no painel, e só então ligar a fiação
 
 **Esta é a ordem que importa e a que mais se erra.**
 
-1. O **síndico** (ou você, se tiver papel lá) cria os portões no painel:
-   Condomínio → Portões → Novo. Nome, sentido (`ENTRADA`/`SAIDA`) e se a central
-   abre sozinha pelo laço.
-2. Cada portão criado tem um **id**. Copie esse id.
+1. **Você**, no painel da plataforma, cadastra os portões **do contrato**:
+   Plataforma → Condomínios → Instalar e administrar → escolha o condomínio →
+   **Portões do contrato**. Nome, sentido (`ENTRADA`/`SAIDA`) e se a central abre
+   sozinha pelo laço. Um cadastro por portão instalado — nem mais, nem menos. Dá
+   para fazer na véspera, junto com o passo 3. O síndico não cria portão; ele só
+   vê a lista no painel dele.
+2. Cada portão aparece na lista com o **id** ao lado. Copie esse id.
 3. No servidor local, em `apps/local/dados-locais/portoes.json`, o campo
    `portaoId` de cada portão recebe **o id do painel**:
 
@@ -332,7 +369,8 @@ Em nenhum dos casos o portão para de funcionar.
 
 | Limite | Consequência prática |
 |---|---|
-| **Portão criado não tem como ser apagado nem desativado.** A API só tem `GET` e `POST` em `/portoes`; o campo `ativo` existe no banco e nada o escreve | Nome errado na implantação fica no painel. Unidade, pelo menos, dá para inativar |
+| **Unidade que já passou do limite não perde carros.** Ligar `veiculosPorUnidade: 1` num condomínio onde há apartamento com 3 carros **não apaga nada**: os 3 continuam, e o apartamento só não cadastra mais | É o comportamento certo — limite novo não tira o acesso de ninguém —, mas o síndico precisa saber, senão espera uma limpeza que não vem |
+| **Portão criado não tem como ser apagado nem desativado.** A API só cadastra e lista (`/plataforma/condominios/:id/portoes`); o campo `ativo` existe no banco e nada o escreve | Nome errado na implantação fica no painel — confira antes. Nome repetido, pelo menos, é recusado (409). Contrato que perde um portão ainda não tem como tirá-lo do painel |
 | A primeira conta de plataforma nasce de `npm run db:seed`, que **só age se não houver nenhuma** | Para uma segunda, use `scripts/criar-superadmin.ts` |
 | `ADMIN_CONDOMINIO` e `SINDICO` são indistinguíveis na autorização | Não dê um esperando que ele possa menos que o outro |
 | O campo `sindico` do perfil é calculado e nunca usado | Não construa nada em cima dele sem antes implementá-lo |

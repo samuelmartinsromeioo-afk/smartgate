@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { Limite, Publico, UsuarioAtual, type UsuarioAutenticado } from '../../nucleo/http/guardas.js';
 import { validar } from '../../nucleo/http/validar.js';
 import { AuthService } from './auth.service.js';
+import { ContaService, VERSAO_DOS_TERMOS } from './conta.service.js';
 import { RecuperacaoService } from './recuperacao.service.js';
 
 const entrarSchema = z.object({ email: z.email().max(200), senha: z.string().min(1).max(1024) });
@@ -20,6 +21,18 @@ const redefinirSchema = z.object({
   codigo: z.string().min(6).max(20).optional(),
 });
 const trocarSenhaSchema = z.object({ senhaAtual: z.string().min(1).max(1024), senhaNova: z.string().min(1).max(1024) });
+const criarContaSchema = z.object({
+  nome: z.string().trim().min(3).max(120),
+  email: z.email().max(200),
+  senha: z.string().min(1).max(1024),
+  /**
+   * O aceite dos termos é OBRIGATÓRIO e literal: `true`. Não há caixa
+   * pré-marcada e não há "aceite implícito ao continuar" — o que a pessoa
+   * aceitou e quando fica registrado na conta dela (docs/22).
+   */
+  aceitouOsTermos: z.literal(true),
+});
+const confirmarEmailSchema = z.object({ email: z.email().max(200), codigo: z.string().trim().length(6) });
 
 /**
  * Endereço do painel, para montar o link do e-mail de recuperação.
@@ -74,7 +87,48 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly recuperacao: RecuperacaoService,
+    private readonly conta: ContaService,
   ) {}
+
+  /**
+   * Cria conta. **Sempre 204**, com ou sem conta no endereço — ver
+   * `ContaService.criar`. A conta nasce sem papel nenhum: virar morador exige
+   * pedido aprovado pelo síndico.
+   */
+  @Publico()
+  @Limite(5, 60_000)
+  @Post('criar-conta')
+  @HttpCode(204)
+  async criarConta(@Body() corpo: unknown, @Req() req: Request): Promise<void> {
+    const d = validar(criarContaSchema, corpo);
+    await this.conta.criar({ nome: d.nome, email: d.email, senha: d.senha }, req.ip ?? null);
+  }
+
+  @Publico()
+  @Limite(10, 60_000)
+  @Post('confirmar-email')
+  @HttpCode(204)
+  async confirmarEmail(@Body() corpo: unknown): Promise<void> {
+    const d = validar(confirmarEmailSchema, corpo);
+    await this.conta.confirmarEmail(d.email, d.codigo);
+  }
+
+  /** Reenvia o código. Sempre 204, pelo mesmo motivo de `criar-conta`. */
+  @Publico()
+  @Limite(3, 60_000)
+  @Post('reenviar-codigo')
+  @HttpCode(204)
+  async reenviarCodigo(@Body() corpo: unknown): Promise<void> {
+    const d = validar(recuperarSchema, corpo);
+    await this.conta.reenviarCodigo(d.email);
+  }
+
+  /** Qual versão dos termos o aplicativo deve mostrar. */
+  @Publico()
+  @Get('termos')
+  termos() {
+    return { versao: VERSAO_DOS_TERMOS };
+  }
 
   @Publico()
   // Por IP. Cada conta, além disso, bloqueia após 5 erros (AuthService).

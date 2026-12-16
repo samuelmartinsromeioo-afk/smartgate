@@ -109,6 +109,24 @@ export async function renovar(): Promise<boolean> {
 
 export type Papel = 'SUPERADMIN' | 'SUPORTE' | 'ADMIN_CONDOMINIO' | 'SINDICO' | 'PORTEIRO' | 'MORADOR';
 
+export interface PedidoDeCadastro {
+  readonly id: string;
+  readonly situacao: 'PENDENTE' | 'APROVADO' | 'RECUSADO';
+  readonly tipo: 'TITULAR' | 'DEPENDENTE';
+  readonly motivo: string | null;
+  readonly criadoEm: string;
+  readonly unidadeId: string;
+  readonly unidade: { readonly id: string; readonly bloco: string; readonly numero: string } | null;
+  readonly usuario: { readonly id: string; readonly nome: string; readonly email: string };
+}
+
+export interface CodigoDeEntrada {
+  readonly codigo: string | null;
+  readonly geradoEm: string | null;
+  readonly pedidosAbertos: boolean;
+  readonly pendentes: number;
+}
+
 export interface Eu {
   readonly id: string;
   readonly email: string;
@@ -239,6 +257,15 @@ export interface Registro {
   readonly condominioId?: string | null;
 }
 
+export interface Portao {
+  readonly id: string;
+  readonly nome: string;
+  readonly sentido: string;
+  readonly ativo: boolean;
+  /** A central abre sozinha pelo laço: o software só registra a passagem. */
+  readonly abrePeloLaco: boolean;
+}
+
 export interface PessoaDaPortaria {
   readonly id: string;
   readonly nome: string;
@@ -308,6 +335,10 @@ export const api = {
       corpo: { nome },
     }),
   revogarServidor: (id: string) => pedir<unknown>(`plataforma/servidores-locais/${id}/revogar`, { metodo: 'POST' }),
+  /** Portão é instalação e entra no contrato: só a plataforma cadastra. */
+  portoesDaPlataforma: (condominioId: string) => pedir<Portao[]>(`plataforma/condominios/${condominioId}/portoes`),
+  criarPortao: (condominioId: string, nome: string, sentido: string, abrePeloLaco: boolean) =>
+    pedir<Portao>(`plataforma/condominios/${condominioId}/portoes`, { metodo: 'POST', corpo: { nome, sentido, abrePeloLaco } }),
   auditoriaDaPlataforma: () => pedir<Registro[]>('plataforma/auditoria'),
 
   // --- condomínio ---
@@ -319,6 +350,18 @@ export const api = {
   alterarUnidade: (c: string, id: string, situacao: string) =>
     pedir<Unidade>(`condominios/${c}/unidades/${id}`, { metodo: 'PATCH', corpo: { situacao } }),
   moradores: (c: string) => pedir<Morador[]>(`condominios/${c}/moradores`),
+
+  // --- pedidos de cadastro (autocadastro do morador) ---------------------
+  pedidos: (c: string, situacao = 'PENDENTE') =>
+    pedir<PedidoDeCadastro[]>(`condominios/${c}/pedidos?situacao=${situacao}`),
+  aprovarPedido: (c: string, id: string, unidadeId?: string) =>
+    pedir<unknown>(`condominios/${c}/pedidos/${id}/aprovar`, { metodo: 'POST', corpo: unidadeId != null ? { unidadeId } : {} }),
+  recusarPedido: (c: string, id: string, motivo: string) =>
+    pedir<unknown>(`condominios/${c}/pedidos/${id}/recusar`, { metodo: 'POST', corpo: { motivo } }),
+  codigoDeEntrada: (c: string) => pedir<CodigoDeEntrada>(`condominios/${c}/codigo-de-entrada`),
+  girarCodigo: (c: string) => pedir<{ codigo: string }>(`condominios/${c}/codigo-de-entrada`, { metodo: 'POST', corpo: {} }),
+  abrirPedidos: (c: string, pedidosAbertos: boolean) =>
+    pedir<{ pedidosAbertos: boolean }>(`condominios/${c}/codigo-de-entrada/abertura`, { metodo: 'POST', corpo: { pedidosAbertos } }),
   criarMorador: (c: string, corpo: { unidadeId: string; nome: string; email: string; tipo: string }) =>
     pedir<{ id: string; senhaInicial?: string }>(`condominios/${c}/moradores`, { metodo: 'POST', corpo }),
   alterarMorador: (c: string, id: string, situacao: string) =>
@@ -336,9 +379,8 @@ export const api = {
   configuracao: (c: string) => pedir<Record<string, unknown>>(`condominios/${c}/configuracao`),
   salvarConfiguracao: (c: string, corpo: Record<string, unknown>) =>
     pedir<Record<string, unknown>>(`condominios/${c}/configuracao`, { metodo: 'PUT', corpo }),
-  portoes: (c: string) => pedir<{ id: string; nome: string; sentido: string; ativo: boolean; abrePeloLaco: boolean }[]>(`condominios/${c}/portoes`),
-  criarPortao: (c: string, nome: string, sentido: string, abrePeloLaco: boolean) =>
-    pedir<unknown>(`condominios/${c}/portoes`, { metodo: 'POST', corpo: { nome, sentido, abrePeloLaco } }),
+  /** Só leitura para a gestão: quem cadastra portão é a plataforma. */
+  portoes: (c: string) => pedir<Portao[]>(`condominios/${c}/portoes`),
   pessoasDaPortaria: (c: string) => pedir<PessoaDaPortaria[]>(`condominios/${c}/portaria/usuarios`),
   definirSenhaDaPortaria: (c: string, usuarioId: string, senha?: string) =>
     pedir<{ usuarioId: string; nome: string; senha?: string }>(`condominios/${c}/portaria/usuarios/${usuarioId}/senha`, {

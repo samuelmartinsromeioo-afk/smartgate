@@ -26,6 +26,8 @@ const api = {
   acessosCsv: vi.fn(),
   visaoGeral: vi.fn(),
   portoes: vi.fn(),
+  portoesDaPlataforma: vi.fn(),
+  criarPortao: vi.fn(),
   condominios: vi.fn(),
 };
 
@@ -35,7 +37,7 @@ vi.mock('./api.js', async () => {
 });
 
 const { Entrar } = await import('./Entrar.js');
-const { AcessoDaPortaria, Configuracao, Historico } = await import('./condominio.js');
+const { AcessoDaPortaria, Configuracao, Historico, Portoes } = await import('./condominio.js');
 const { Condominios, VisaoGeral } = await import('./plataforma.js');
 
 const desabilitado = (e: HTMLElement) => (e as HTMLButtonElement).disabled;
@@ -198,9 +200,64 @@ describe('visão geral da plataforma', () => {
   });
 });
 
+/**
+ * Portão é instalação física e entra no contrato: quem cadastra é a
+ * plataforma. O síndico vê a lista, sem formulário — a API também recusa, mas
+ * a tela não oferece o que daria erro.
+ */
+describe('portões', () => {
+  const portoes = [
+    { id: 'g1', nome: 'Portão social', sentido: 'ENTRADA', ativo: true, abrePeloLaco: false },
+    { id: 'g2', nome: 'Saída', sentido: 'SAIDA', ativo: true, abrePeloLaco: true },
+  ];
+
+  it('o síndico vê os portões, mas não tem como criar', async () => {
+    api.portoes.mockResolvedValue(portoes);
+    render(<Portoes condominioId="c1" />);
+    expect(await screen.findByText('Portão social')).toBeTruthy();
+    expect(screen.getByText('abre pelo laço')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText(/fale com o suporte/i)).toBeTruthy();
+    expect(api.criarPortao).not.toHaveBeenCalled();
+  });
+
+  it('a plataforma cadastra o portão no condomínio escolhido e vê o id para o portoes.json', async () => {
+    api.condominios.mockResolvedValue([{ id: 'c1', nome: 'Alfa', situacao: 'ATIVO' }]);
+    api.portoesDaPlataforma.mockResolvedValue([portoes[0]]);
+    api.criarPortao.mockResolvedValue(portoes[1]);
+    render(<Condominios aoAbrir={vi.fn()} temPapelEm={() => false} />);
+    await screen.findByText(/instalar e administrar/i);
+    await digitar(screen.getByLabelText(/^condomínio$/i), 'c1');
+
+    expect(await screen.findByText('g1')).toBeTruthy();
+    const cadastrar = screen.getByRole('button', { name: 'Cadastrar portão' });
+    expect(desabilitado(cadastrar)).toBe(true);
+    await digitar(screen.getByLabelText(/nome do portão/i), '  Saída  ');
+    await digitar(screen.getByLabelText(/^sentido$/i), 'SAIDA');
+    await digitar(screen.getByLabelText(/abre pelo laço/i), 'sim');
+    await clicar(cadastrar);
+    await waitFor(() => expect(api.criarPortao).toHaveBeenCalledWith('c1', 'Saída', 'SAIDA', true));
+    expect(await screen.findByText(/portão cadastrado/i)).toBeTruthy();
+  });
+
+  it('nome repetido volta com a mensagem da API', async () => {
+    api.condominios.mockResolvedValue([{ id: 'c1', nome: 'Alfa', situacao: 'ATIVO' }]);
+    api.portoesDaPlataforma.mockResolvedValue([portoes[0]]);
+    api.criarPortao.mockRejectedValue(new Error('Já existe um portão com este nome neste condomínio.'));
+    render(<Condominios aoAbrir={vi.fn()} temPapelEm={() => false} />);
+    await screen.findByText(/instalar e administrar/i);
+    await digitar(screen.getByLabelText(/^condomínio$/i), 'c1');
+    await digitar(await screen.findByLabelText(/nome do portão/i), 'Portão social');
+    await clicar(screen.getByRole('button', { name: 'Cadastrar portão' }));
+    expect(await screen.findByText(/já existe um portão com este nome/i)).toBeTruthy();
+  });
+});
+
 describe('administrar condomínios, como plataforma', () => {
   const abrir = async (temPapel: boolean) => {
     api.condominios.mockResolvedValue([{ id: 'c1', nome: 'Alfa', situacao: 'ATIVO' }]);
+    api.portoesDaPlataforma.mockResolvedValue([]);
     render(<Condominios aoAbrir={vi.fn()} temPapelEm={() => temPapel} />);
     await screen.findByText(/instalar e administrar/i);
     await digitar(screen.getByLabelText(/^condomínio$/i), 'c1');

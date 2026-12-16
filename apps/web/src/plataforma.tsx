@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 
-import { type CondominioDaLista, type LinhaDaVisaoGeral, type Registro, api } from './api.js';
+import { type CondominioDaLista, type LinhaDaVisaoGeral, type Portao, type Registro, api } from './api.js';
 import { Aviso, Botao, Campo, Cartao, Escolha, type Gravidade, Numero, Selo, Vazio, dataEHora, idade } from './comum.js';
 
 function useDados<T>(carregar: () => Promise<T>): { dados: T | null; erro: string | null; recarregar: () => void } {
@@ -187,7 +187,7 @@ export function Condominios({
       <Cartao titulo="Instalar e administrar">
         <p className="fraco">
           Escolha o condomínio e faça o que precisa: criar quem administra, gerar o token de instalação do servidor
-          local ou suspender o contrato. Suspender PARA A SINCRONIZAÇÃO, não o portão — ninguém fica preso na rua por
+          local, cadastrar os portões do contrato ou suspender o contrato. Suspender PARA A SINCRONIZAÇÃO, não o portão — ninguém fica preso na rua por
           causa de contrato.
         </p>
         <Escolha
@@ -317,6 +317,9 @@ export function Condominios({
         <Aviso texto={aviso?.texto ?? null} gravidade={aviso?.gravidade} />
       </Cartao>
 
+      {/* key: trocar de condomínio zera o formulário, para não criar portão no condomínio errado. */}
+      {escolhido !== '' ? <PortoesDaInstalacao key={escolhido} condominioId={escolhido} /> : null}
+
       <Aviso texto={erro} gravidade="GRAVE" />
       <Cartao titulo={`Todos os condomínios (${lista.length})`}>
         <table>
@@ -337,6 +340,104 @@ export function Condominios({
         </table>
       </Cartao>
     </>
+  );
+}
+
+// --- portões do condomínio --------------------------------------------------
+
+/**
+ * Cadastrar portão é da plataforma, não do síndico: cada portão é câmera,
+ * controladora e fiação no local, e entra no contrato. O síndico vê a lista
+ * no painel dele, mas não cria.
+ *
+ * O id aparece aqui porque é ele que vai no `portaoId` do `portoes.json` do
+ * servidor local — é o que amarra o relé na parede ao portão do painel.
+ */
+function PortoesDaInstalacao({ condominioId }: { condominioId: string }) {
+  const { dados, erro, recarregar } = useDados<Portao[]>(useCallback(() => api.portoesDaPlataforma(condominioId), [condominioId]));
+  const [nome, setNome] = useState('');
+  const [sentido, setSentido] = useState('ENTRADA');
+  const [laco, setLaco] = useState('nao');
+  const [aviso, setAviso] = useState<{ texto: string; gravidade: Gravidade } | null>(null);
+  const lista = dados ?? [];
+
+  return (
+    <Cartao titulo={`Portões do contrato (${lista.length})`}>
+      <p className="fraco">
+        Um cadastro para cada portão instalado no local. O síndico vê esta lista, mas não cria nem altera: portão a
+        mais no painel seria portão sem câmera nem controladora. Portão não se apaga — confira o nome antes de criar.
+      </p>
+      <p className="fraco">
+        "Abre pelo laço": a central abre sozinha quando o carro chega (típico da saída) e o software só registra a
+        passagem. Nos outros, o software lê a placa e só abre para quem está liberado.
+      </p>
+      <div className="linha">
+        <Campo rotulo="Nome do portão" valor={nome} aoMudar={setNome} obrigatorio />
+        <Escolha
+          rotulo="Sentido"
+          valor={sentido}
+          aoMudar={setSentido}
+          opcoes={[
+            { valor: 'ENTRADA', texto: 'Entrada' },
+            { valor: 'SAIDA', texto: 'Saída' },
+          ]}
+        />
+        <Escolha
+          rotulo="Abre pelo laço"
+          valor={laco}
+          aoMudar={setLaco}
+          opcoes={[
+            { valor: 'nao', texto: 'Não: o software comanda' },
+            { valor: 'sim', texto: 'Sim: a central abre sozinha' },
+          ]}
+        />
+        <Botao
+          className="confirmar"
+          desabilitado={nome.trim().length < 2}
+          aoClicar={async () => {
+            try {
+              await api.criarPortao(condominioId, nome.trim(), sentido, laco === 'sim');
+              setAviso({ texto: 'Portão cadastrado. O servidor local recebe no próximo pacote.', gravidade: 'OK' });
+              setNome('');
+              recarregar();
+            } catch (e: unknown) {
+              setAviso({ texto: e instanceof Error ? e.message : 'Falha ao cadastrar.', gravidade: 'GRAVE' });
+            }
+          }}
+        >
+          Cadastrar portão
+        </Botao>
+      </div>
+      <Aviso texto={aviso?.texto ?? null} gravidade={aviso?.gravidade} />
+      <Aviso texto={erro} gravidade="GRAVE" />
+      {dados != null && lista.length === 0 ? <Vazio>Nenhum portão cadastrado neste condomínio.</Vazio> : null}
+      {lista.length > 0 ? (
+        <div className="rolar">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Nome</th>
+                <th scope="col">Sentido</th>
+                <th scope="col">Comando</th>
+                <th scope="col">Id (vai no portoes.json)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lista.map((g) => (
+                <tr key={g.id}>
+                  <td>{g.nome}</td>
+                  <td>{g.sentido === 'ENTRADA' ? 'entrada' : 'saída'}</td>
+                  <td>{g.abrePeloLaco ? <Selo gravidade="INFORMACAO">abre pelo laço</Selo> : <Selo gravidade="OK">software comanda</Selo>}</td>
+                  <td>
+                    <code>{g.id}</code>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </Cartao>
   );
 }
 

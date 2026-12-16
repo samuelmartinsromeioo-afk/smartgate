@@ -15,7 +15,9 @@ export default defineConfig({
   },
   test: {
     include: ['packages/**/src/**/*.test.ts', 'apps/**/src/**/*.test.ts', 'apps/**/src/**/*.test.tsx'],
-    exclude: ['**/node_modules/**', '**/dist/**'],
+    // apps/celular roda na própria suíte, com outro React: ver
+    // scripts/ci-celular.mjs, chamado pelo `npm run ci` da raiz.
+    exclude: ['**/node_modules/**', '**/dist/**', 'apps/celular/**'],
     environment: 'node',
     // Testes de integração usam o mesmo banco; em paralelo, um limparia o outro.
     fileParallelism: false,

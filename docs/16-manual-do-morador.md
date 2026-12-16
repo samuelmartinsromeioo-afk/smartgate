@@ -18,6 +18,37 @@ Vira um ícone como qualquer outro app.
 
 ---
 
+## Entrar no SmartGate pela primeira vez
+
+1. **Baixe o aplicativo** e toque em "Ainda não tenho conta".
+2. **Crie a conta** com o seu nome, e-mail e uma senha. Marque o aceite dos
+   termos.
+3. **Confirme o e-mail**: chega um código de 6 números. Se demorar, confira o
+   lixo eletrônico.
+4. **Digite o código do condomínio**, que o síndico divulga no mural ou no
+   grupo. O aplicativo mostra o nome do condomínio para você conferir.
+5. **Escolha o seu apartamento** e diga se é o titular ou se mora junto com ele.
+6. **Espere o síndico aprovar.** Até lá o aplicativo mostra "Seu pedido está com
+   o síndico" e a data em que você pediu.
+
+Depois de aprovado, você cadastra os seus carros e libera visitantes.
+
+> **Não existe lista de condomínios no aplicativo**, e isso é de propósito: ela
+> diria a qualquer pessoa quais prédios usam o sistema. Sem o código do síndico
+> não dá para pedir entrada.
+
+### Se o seu pedido for recusado
+
+O aplicativo mostra o motivo que o síndico escreveu. Corrija o que ele pediu —
+quase sempre é o número do apartamento — e peça de novo.
+
+### Quantos carros você pode cadastrar
+
+Alguns condomínios limitam. O aplicativo avisa antes de você digitar a placa:
+"Você pode cadastrar até 1 carro. Já tem 1." Se precisar de mais, fale com o
+síndico: ele pode abrir exceção para o seu apartamento.
+
+
 ## Entrar
 
 E-mail e senha. A senha inicial vem da administração — **troque na primeira

@@ -76,10 +76,11 @@ async function main(): Promise<void> {
   await entrar(emailDe('f5-morador'), morador.corpo.senhaInicial);
   await http('POST', `${base}/veiculos`, { unidadeId: A101, placa: 'ABC1D23', cor: 'prata', categoria: 'CARRO' }, admin);
 
-  const entrada = await http('POST', `${base}/portoes`, { nome: 'Portão social', sentido: 'ENTRADA' }, admin);
+  // Portão é cadastrado pela plataforma (instalação, contrato), não pela gestão.
+  const entrada = await http('POST', `/plataforma/condominios/${C}/portoes`, { nome: 'Portão social', sentido: 'ENTRADA' }, superToken);
   const PORTAO = entrada.corpo.id as string;
   confere('portão de entrada criado e não abre pelo laço', entrada.status === 201 && entrada.corpo.abrePeloLaco === false, entrada.corpo);
-  const saida = await http('POST', `${base}/portoes`, { nome: 'Portão de saída', sentido: 'SAIDA', abrePeloLaco: true }, admin);
+  const saida = await http('POST', `/plataforma/condominios/${C}/portoes`, { nome: 'Portão de saída', sentido: 'SAIDA', abrePeloLaco: true }, superToken);
   const PORTAO_SAIDA = saida.corpo.id as string;
   confere('portão de saída marcado como "abre pelo laço"', saida.corpo.abrePeloLaco === true, saida.corpo);
 

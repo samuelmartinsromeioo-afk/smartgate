@@ -11,6 +11,7 @@ import { validar } from '../../nucleo/http/validar.js';
 import type { Cifra } from '../../nucleo/seguranca/cifra.js';
 import { CondominioService } from './condominio.service.js';
 import { lerConfiguracao } from './configuracao.js';
+import { exigirVagaNaUnidade } from './limite-de-veiculos.js';
 import { notificar } from './notificacoes.js';
 import { type Perfil, exigirGestao, exigirUnidade, unidadesVisiveis } from './perfil.js';
 import { hashDaPlaca, prepararPlaca } from './placas.js';
@@ -69,6 +70,13 @@ export function mostrarVeiculo(v: Veiculo & { moradores?: { moradorId: string }[
     horarios: v.horarios,
     observacoes: v.observacoes,
     aprovadoEm: v.aprovadoEm,
+    /**
+     * Quando o pedido foi feito. A gestão precisa disto para decidir sobre um
+     * veículo PENDENTE — "pedido feito ontem" e "pedido feito há três semanas"
+     * não são a mesma conversa. Faltava, e o aplicativo de celular quebrava ao
+     * tentar mostrar a data de um campo que não vinha.
+     */
+    criadoEm: v.criadoEm,
     ...(v.moradores ? { moradores: v.moradores.map((m) => m.moradorId) } : {}),
   };
 }
@@ -121,6 +129,9 @@ export class VeiculosController {
       if (await tx.veiculo.findFirst({ where: { condominioId: cid, placaHash: placa.hash, situacao: { in: ['ATIVO', 'PENDENTE'] } } })) throw placaDuplicada();
 
       const cfg = lerConfiguracao((await tx.condominio.findUniqueOrThrow({ where: { id: cid }, select: { configuracao: true } })).configuracao);
+      // Trava a unidade e recusa se não couber: dois pedidos ao mesmo tempo não
+      // passam do limite (ver limite-de-veiculos.ts).
+      await exigirVagaNaUnidade(tx, cid, d.unidadeId, cfg);
       const ativo = p.gestao || cfg.aprovacaoDeVeiculo === 'AUTOMATICA';
       const moradores = await moradoresDaUnidade(tx, cid, d.unidadeId, d.moradores ?? (p.gestao ? null : await meusVinculos(tx, u.id, d.unidadeId)));
 
@@ -212,6 +223,10 @@ export class VeiculosController {
   reativar(@Param('condominioId', Id) cid: string, @Param('id', Id) id: string, @UsuarioAtual() u: UsuarioAutenticado, @Req() req: Request) {
     return this.mudar(cid, id, u, req, 'VEICULO_REATIVADO', async (tx, v) => {
       if (v.situacao !== 'INATIVO') throw new ConflictException({ codigo: 'NAO_INATIVO', mensagem: 'Só um veículo desativado pode ser reativado.' });
+      // Reativar faz o carro voltar a ocupar vaga. Sem esta conferência, bastaria
+      // desativar e reativar para passar do limite.
+      const cfg = lerConfiguracao((await tx.condominio.findUniqueOrThrow({ where: { id: cid }, select: { configuracao: true } })).configuracao);
+      await exigirVagaNaUnidade(tx, cid, v.unidadeId, cfg);
       try {
         return await tx.veiculo.update({ where: { id }, data: { situacao: 'ATIVO' } });
       } catch (e) {
@@ -230,9 +245,15 @@ export class VeiculosController {
   @Post(':id/transferir')
   transferir(@Param('condominioId', Id) cid: string, @Param('id', Id) id: string, @Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado, @Req() req: Request) {
     const d = validar(transferirSchema, corpo);
-    return this.mudar(cid, id, u, req, 'VEICULO_TRANSFERIDO', async (tx) => {
+    return this.mudar(cid, id, u, req, 'VEICULO_TRANSFERIDO', async (tx, v) => {
       const destino = await tx.unidade.findFirst({ where: { id: d.unidadeId, condominioId: cid } });
       if (destino == null) throw new NotFoundException({ codigo: 'NAO_ENCONTRADO', mensagem: 'Unidade de destino não encontrada.' });
+      // O carro passa a contar para o DESTINO. A unidade de origem fica com uma
+      // vaga livre, e isso não precisa de conferência nenhuma.
+      if (destino.id !== v.unidadeId) {
+        const cfg = lerConfiguracao((await tx.condominio.findUniqueOrThrow({ where: { id: cid }, select: { configuracao: true } })).configuracao);
+        await exigirVagaNaUnidade(tx, cid, destino.id, cfg);
+      }
       await tx.veiculoDoMorador.deleteMany({ where: { veiculoId: id } });
       await tx.avisoDeVeiculo.deleteMany({ where: { veiculoId: id } });
       const moradores = await moradoresDaUnidade(tx, cid, d.unidadeId, null);

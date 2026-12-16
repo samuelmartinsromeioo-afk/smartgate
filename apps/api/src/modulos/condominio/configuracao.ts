@@ -17,6 +17,15 @@ export const configuracaoDoCondominioSchema = configuracaoLocalSchema.extend({
   aprovacaoDeVeiculo: z.enum(['GESTAO', 'AUTOMATICA']),
   /** Acionamentos de emergência por unidade no mês antes de alertar o síndico. */
   emergenciasPorMesAntesDeAlertar: z.number().int().min(1).max(30),
+  /**
+   * Quantos carros cada unidade pode ter cadastrados. `null` = sem limite, e é
+   * o padrão: ligar o limite é decisão do condomínio, e qualquer número padrão
+   * mudaria o comportamento de quem já usa o sistema.
+   *
+   * Uma unidade pode ter exceção (`Unidade.limiteDeVeiculos`), para o
+   * apartamento com duas vagas.
+   */
+  veiculosPorUnidade: z.number().int().min(1).max(20).nullable(),
 });
 export type ConfiguracaoDoCondominio = z.infer<typeof configuracaoDoCondominioSchema>;
 
@@ -41,6 +50,8 @@ export const CONFIGURACAO_PADRAO: ConfiguracaoDoCondominio = {
   visitantesSimultaneosPorUnidade: 3,
   aprovacaoDeVeiculo: 'GESTAO',
   emergenciasPorMesAntesDeAlertar: 3,
+  // Sem limite: ver o comentário do campo. Não mudar sem decisão do produto.
+  veiculosPorUnidade: null,
 };
 
 /** Lê a configuração salva; o que faltar ou estiver inválido volta ao padrão aprovado. */
