@@ -32,3 +32,6 @@ servicos/reconhecimento/imagens/
 
 # Backups: nunca no git (contêm o banco inteiro, ainda que cifrado).
 backups/
+
+# PDFs gerados da documentação: o Markdown em docs/ é a fonte.
+docs/pdf/
