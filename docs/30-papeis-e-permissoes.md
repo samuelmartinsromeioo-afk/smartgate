@@ -1,0 +1,353 @@
+# Quem pode o quê — e como nasce um condomínio
+
+> Este documento existe para responder duas perguntas sem você precisar abrir o
+> código: **o que cada papel consegue fazer** e **qual é o caminho de um
+> condomínio novo**, da conta vazia até o portão abrindo sozinho no local.
+>
+> Os manuais [14](14-manual-do-porteiro.md), [15](15-manual-do-sindico.md),
+> [16](16-manual-do-morador.md) e [17](17-manual-do-superadministrador.md)
+> ensinam **a usar** cada tela. Este aqui é o mapa por cima deles: o que o
+> sistema **deixa** e o que **não deixa**, com a linha entre o administrador da
+> plataforma e o síndico desenhada com cuidado, porque é a linha que mais
+> confunde.
+
+---
+
+## 1. A regra que explica o resto
+
+Guarde esta frase e metade das dúvidas se resolve sozinha:
+
+> **O administrador da plataforma governa os condomínios. O síndico governa o
+> que acontece dentro do dele. Nenhum dos dois entra no território do outro.**
+
+Isso não é só combinado: é aplicado pela API. O administrador da plataforma
+recebe **403** ao tentar ler as unidades de um condomínio — e isso não é um bug,
+é o desenho. Ele cria o condomínio e entrega a chave; o que acontece lá dentro é
+da gestão.
+
+---
+
+## 2. Os seis papéis, em uma tabela
+
+| Papel | Onde vale | O que é | Segundo fator |
+|---|---|---|---|
+| `SUPERADMIN` | Plataforma (sem condomínio) | **O administrador geral.** Cria condomínios, o primeiro usuário de cada um, e cadastra os servidores locais | **Obrigatório** |
+| `SUPORTE` | Plataforma (sem condomínio) | Suporte técnico: enxerga a plataforma, sem os poderes de criação | **Obrigatório** |
+| `ADMIN_CONDOMINIO` | Um condomínio | Administração do condomínio | **Obrigatório** |
+| `SINDICO` | Um condomínio | **O síndico.** Cadastro, aprovação, configuração, auditoria | **Obrigatório** |
+| `PORTEIRO` | Um condomínio | Opera a tela da guarita; decide os casos duvidosos | Não |
+| `MORADOR` | Uma ou mais unidades | Os próprios veículos, visitantes e histórico | Não |
+
+A pessoa pode ter mais de um papel, inclusive em condomínios diferentes. Uma
+síndica que também fica na guarita aparece uma vez só na lista da portaria, com
+os dois papéis.
+
+> **Sobre o segundo fator:** os quatro papéis de gestão e plataforma **têm** de
+> usar aplicativo autenticador — é a decisão da Fase 1, e não há exceção por
+> papel. Em desenvolvimento há uma dispensa por conta
+> (`MFA_DISPENSADO_PARA`), descrita no [README](../README.md) e na
+> [Fase 7 §7.5](10-fase7-seguranca.md); em produção a API **não sobe** com ela
+> preenchida.
+
+---
+
+## 3. O administrador da plataforma (`SUPERADMIN`)
+
+É a conta de maior alcance do sistema. Entrando com ela, o painel abre em
+**Plataforma** — outro menu, não o do condomínio.
+
+### O que só ele faz
+
+| Ação | Onde, no painel | Rota |
+|---|---|---|
+| Ver todos os condomínios de relance | Plataforma → Visão geral | `GET /plataforma/visao-geral` |
+| **Criar condomínio** | Plataforma → Condomínios → Novo | `POST /plataforma/condominios` |
+| **Criar o primeiro usuário da gestão** de um condomínio | Condomínio → Usuários → Novo | `POST /plataforma/condominios/:id/usuarios` |
+| **Cadastrar servidor local** e gerar o token de instalação | Condomínio → Servidores locais | `POST /plataforma/condominios/:id/servidores-locais` |
+| Revogar um servidor local (a conexão cai na hora) | Condomínio → Servidores locais | `POST /plataforma/servidores-locais/:id/revogar` |
+| Suspender ou desativar um condomínio | Plataforma → Condomínios | `PATCH /plataforma/condominios/:id` |
+| Auditoria da plataforma | Plataforma → Auditoria | `GET /plataforma/auditoria` |
+| Rodar manutenção à mão (retenção, avisos, push, vigilância) | — | `POST /plataforma/manutencao/...` |
+
+A "visão geral" é a tela de saber se algum condomínio ficou **mudo**: ela mostra,
+por condomínio, se o servidor local está conectado, quando sincronizou pela
+última vez e qual versão do pacote de cadastros ele aplicou.
+
+### O que ele deliberadamente NÃO faz
+
+Isto é a parte que surpreende, então está aqui com o resultado real:
+
+| Tentativa | Resposta |
+|---|---|
+| Listar as unidades de um condomínio | `403 SEM_PERMISSAO` — "Você não tem acesso a este condomínio" |
+| Criar um portão num condomínio | `403` |
+| Ver o histórico de passagens | `403` |
+
+As rotas de condomínio exigem papel **naquele** condomínio, e o administrador da
+plataforma não tem nenhum. Ele **não lê placa, não vê morador, não vê quem
+entrou e a que horas**. Se quiser entrar no cadastro de um condomínio, precisa
+que a gestão lhe dê um papel lá — e esse ato fica na auditoria.
+
+É menor privilégio aplicado a quem é dono da plataforma, e é o que permite olhar
+um cliente nos olhos e dizer que a empresa não lê a movimentação do prédio dele.
+
+### Suspender um condomínio não fecha o portão
+
+`SUSPENSO` para a **sincronização**: o condomínio deixa de receber pacote novo de
+cadastros. O portão continua abrindo com o último pacote que o servidor local já
+tem. Nenhum estado da plataforma tranca ninguém do lado de fora — morador preso
+no portão por causa de inadimplência não acontece aqui.
+
+---
+
+## 4. O síndico (`SINDICO`)
+
+Governa o cadastro e a política do condomínio. Tudo o que ele faz que mexe em
+cadastro **sobe a versão dos cadastros**, e o servidor local recebe o pacote novo
+em seguida — é assim que uma decisão na nuvem vira comportamento no portão.
+
+### O que ele faz
+
+| Assunto | O que pode | Rota |
+|---|---|---|
+| **Unidades e blocos** | Criar, inativar, anotar observações | `POST/PATCH /condominios/:id/unidades` |
+| **Moradores** | Cadastrar, alterar, desligar; vê o e-mail deles | `POST/PATCH /condominios/:id/moradores` |
+| **Veículos** | Aprovar o que o morador pediu, bloquear, desbloquear, desativar, reativar, **transferir de unidade**, alterar | `POST /condominios/:id/veiculos/:v/...` |
+| **Portões** | Criar; dizer o sentido e se a central abre sozinha pelo laço | `POST /condominios/:id/portoes` |
+| **Portaria** | Ver quem pode entrar na tela da guarita e **definir a senha** de cada um | `PUT /condominios/:id/portaria/usuarios/:u/senha` |
+| **Configuração** | A política do condomínio (abaixo) | `PUT /condominios/:id/configuracao` |
+| **Histórico** | Todas as passagens, de todas as unidades, e exportar CSV | `GET /condominios/:id/acessos[.csv]` |
+| **Auditoria** | Tudo que foi feito no condomínio, por quem | `GET /condominios/:id/auditoria` |
+| **Equipamentos** | Estado dos portões, câmeras e servidores locais | `GET /condominios/:id/equipamentos` |
+| **Emergência** | Acionar e encerrar o modo de emergência | `POST /condominios/:id/emergencias` |
+
+### A configuração, que é onde mora a política
+
+É o que o síndico decide e o portão obedece:
+
+| Ajuste | O que muda |
+|---|---|
+| `aprovacaoDeVeiculo` | `GESTAO` (padrão): veículo do morador nasce pendente. `AUTOMATICA`: entra valendo |
+| `limitesDeConfianca` | A partir de que confiança da leitura o portão abre sozinho, e abaixo de que vai para a portaria |
+| `exigirDuasLeituras` | Confirmar a placa em dois quadros antes de abrir (padrão: sim) |
+| `saidaLivre` | Saída abre pelo laço, sem o software comandar |
+| `prazoMaximoDeVisitanteDias` | Teto do prazo que o morador pode dar (padrão 30) |
+| `visitantesSimultaneosPorUnidade` | Quantas liberações valendo ao mesmo tempo (padrão 3) |
+| `horariosDeVisitante` | Faixas de horário em que visitante pode entrar. Vazio = qualquer horário |
+| `diasMaximosSemSincronizar` | Depois de quantos dias sem nuvem o servidor local começa a reclamar |
+| `minutosDoModoEmergencia` | Quanto dura o modo emergência antes de voltar sozinho |
+
+### O que o síndico NÃO faz
+
+- **Não cria condomínio** nem cadastra servidor local — isso é da plataforma.
+- **Não entra em outro condomínio**, nem se for síndico de dois: cada login
+  enxerga um por vez, e a rota é checada por condomínio.
+- **Não apaga histórico nem auditoria.** O banco tem gatilho de
+  **somente-inserção** nessas tabelas: um `DELETE` falha no próprio Postgres,
+  mesmo partindo de quem tem a senha do banco. Nem eu consigo, e já tentei: o
+  script de demonstração teve de ser reescrito por causa disso.
+- **Não vê a placa decifrada no banco** — a placa fica cifrada; o painel a
+  mostra, o banco não.
+
+---
+
+## 5. `ADMIN_CONDOMINIO` e `SINDICO` são iguais hoje
+
+Vale saber, para não procurar diferença que não existe. A autorização usa um
+único sinal:
+
+```ts
+gestao: papeis.includes('ADMIN_CONDOMINIO') || papeis.includes('SINDICO')
+```
+
+Tudo que é cadastro pede esse sinal. **Não há nada que só o admin do condomínio
+possa e o síndico não**, nem o contrário. Existe um campo `sindico` no perfil,
+mas ele é calculado e **nunca usado** — resto de uma distinção que não chegou a
+existir.
+
+Na prática, use `SINDICO` para quem é síndico e `ADMIN_CONDOMINIO` para a
+administradora, se houver uma: hoje a diferença é só de nome na auditoria, e é
+onde ela vale alguma coisa. Se um dia o condomínio precisar que a administradora
+faça menos que o síndico (ou mais), o lugar de mexer é
+`apps/api/src/modulos/condominio/perfil.ts`, num ponto só.
+
+---
+
+## 6. Um condomínio novo, do zero ao portão abrindo
+
+O caminho inteiro. Os passos 1 a 3 você faz **antes** de ir ao local; o 4 em
+diante é no local, com os equipamentos já instalados.
+
+### Passo 1 — Criar o condomínio (de onde você estiver)
+
+Painel da plataforma → **Condomínios → Novo**: nome, CNPJ (opcional) e fuso.
+
+Pela API, que é o que dá para conferir num teste:
+
+```bash
+curl -X POST https://api.seu-dominio/plataforma/condominios \
+  -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"nome":"Residencial Exemplo","fuso":"America/Sao_Paulo"}'
+```
+
+Guarde o `id` que volta: ele é o **condomínio** em todo o resto.
+
+### Passo 2 — Criar o síndico dele
+
+**Condomínio → Usuários → Novo**, papel `SINDICO` (ou `ADMIN_CONDOMINIO`).
+
+A resposta traz `senhaInicial` **uma vez só**. Entregue em mãos ou por canal
+seguro; na primeira entrada a pessoa configura o aplicativo autenticador, que é
+obrigatório para esse papel.
+
+> Se o e-mail já existir no sistema (a pessoa é síndica de outro condomínio), a
+> resposta **não** traz senha: a conta é a mesma, só ganhou mais um papel.
+
+### Passo 3 — Cadastrar o servidor local e pegar o token
+
+**Condomínio → Servidores locais → Cadastrar**. A resposta traz:
+
+- o `servidorLocalId`;
+- o **token de instalação** — aparece **uma vez**, vale **24 horas**, serve
+  **uma vez**. No banco fica só o hash: perdeu, gere outro;
+- o comando pronto de inscrição.
+
+É o token que **liga** a máquina da guarita a esse condomínio. Até aqui nada foi
+instalado — você pode fazer tudo isso na véspera.
+
+### Passo 4 — No local: instalar o servidor local
+
+Com os equipamentos montados e a rede pronta ([12 Vistoria](12-vistoria.md) e
+[03 Equipamentos](03-equipamentos-e-infraestrutura.md) antes disto):
+
+```bash
+node scripts/instalar-servidor-local.mjs instalar \
+  --banco "postgresql://sg_local:SENHA@localhost:5432/smartgate_local" \
+  --api https://api.seu-dominio \
+  --token COLE_O_TOKEN
+```
+
+Ele confere o ambiente, cria `dados-locais/`, escreve o `.env` com segredos
+gerados na hora, aplica migrações, compila e **inscreve o servidor na nuvem**.
+Rodar de novo numa instalação pela metade continua de onde parou; nada aqui
+apaga dado.
+
+O passo a passo completo, com sistema operacional, banco e serviço que sobe
+sozinho, está em [13 Instalação](13-instalacao-servidor-local.md).
+
+### Passo 5 — Criar os portões no painel, e só então ligar a fiação
+
+**Esta é a ordem que importa e a que mais se erra.**
+
+1. O **síndico** (ou você, se tiver papel lá) cria os portões no painel:
+   Condomínio → Portões → Novo. Nome, sentido (`ENTRADA`/`SAIDA`) e se a central
+   abre sozinha pelo laço.
+2. Cada portão criado tem um **id**. Copie esse id.
+3. No servidor local, em `apps/local/dados-locais/portoes.json`, o campo
+   `portaoId` de cada portão recebe **o id do painel**:
+
+```json
+[
+  {
+    "nome": "portao-entrada",
+    "portaoId": "cole-aqui-o-id-do-painel",
+    "driver": "rele-http",
+    "endereco": "http://192.168.30.60",
+    "saida": 1,
+    "segredoEm": "PORTAO_ENTRADA_SEGREDO",
+    "entradas": { "posicaoAberto": 1, "posicaoFechado": 2, "fotocelula": 3 }
+  }
+]
+```
+
+É esse `portaoId` que amarra **o relé na parede** ao **portão no painel**. Sem
+ele batendo, o portão abre mas o evento não encontra dono — e é o sintoma mais
+comum de "instalei e o histórico está vazio".
+
+`cameras.json` segue a mesma lógica, com **um segredo por câmera**: tirar uma
+câmera do poste não dá a ninguém o direito de falar pelas outras.
+
+### Passo 6 — Conferir antes de soltar
+
+```bash
+cd apps/local
+node --env-file-if-exists=../../.env dist/main.js diagnostico
+```
+
+Ele mostra numa tela só: banco, conexão com a nuvem, versão do pacote aplicada,
+portões configurados, câmeras com segredo próprio e espaço em disco.
+
+E a bancada, que confere a automação **sem depender do portão de verdade**:
+
+```bash
+node --env-file-if-exists=../../.env dist/main.js simular-portao
+```
+
+### Passo 7 — Medir no local antes de deixar abrir sozinho
+
+O portão só passa a abrir sozinho depois da homologação em campo
+([20](20-homologacao-em-campo.md)): é medição com veículos reais, dia e noite,
+chuva e sol, contando **falsas autorizações** — abrir para quem não devia. A
+meta é zero, e é a única medida que importa de verdade.
+
+Até lá, o condomínio opera com a portaria confirmando os casos. Funciona desde o
+primeiro dia; o que muda depois é quanto a portaria precisa ser chamada.
+
+---
+
+## 7. O que viaja entre a nuvem e a guarita
+
+Ajuda a entender por que uma mudança "não pegou ainda".
+
+| Decidido na nuvem | Vai para o servidor local? |
+|---|---|
+| Veículo aprovado, bloqueado, transferido | **Sim** — sobe a versão dos cadastros |
+| Liberação de visitante | **Sim** |
+| Configuração do condomínio | **Sim**, a parte que é decisão do portão |
+| Senha da portaria | **Sim** |
+| Qual relé está em qual portão (`portoes.json`) | **Não** — é informação de instalação, fica local |
+| Endereço e segredo das câmeras | **Não** — idem |
+| Histórico de passagens | Sobe no sentido contrário: nasce local e vai para a nuvem |
+
+O servidor local guarda o **último pacote aplicado** e funciona com ele mesmo
+sem internet. Passados `diasMaximosSemSincronizar` dias sem contato, ele muda de
+comportamento — mas com cuidado, e só onde o risco está:
+
+- **veículo de morador cadastrado continua abrindo normalmente.** Cadastro velho
+  de morador não é motivo para prender ninguém na rua;
+- **visitante passa a ir para a portaria.** A liberação de visitante é curta e
+  muda o tempo todo: com o pacote velho, o servidor não sabe se aquela liberação
+  foi cancelada, então quem decide é a pessoa na guarita.
+
+Em nenhum dos casos o portão para de funcionar.
+
+---
+
+## 8. Limites conhecidos, para você não descobrir no cliente
+
+| Limite | Consequência prática |
+|---|---|
+| **Portão criado não tem como ser apagado nem desativado.** A API só tem `GET` e `POST` em `/portoes`; o campo `ativo` existe no banco e nada o escreve | Nome errado na implantação fica no painel. Unidade, pelo menos, dá para inativar |
+| A primeira conta de plataforma nasce de `npm run db:seed`, que **só age se não houver nenhuma** | Para uma segunda, use `scripts/criar-superadmin.ts` |
+| `ADMIN_CONDOMINIO` e `SINDICO` são indistinguíveis na autorização | Não dê um esperando que ele possa menos que o outro |
+| O campo `sindico` do perfil é calculado e nunca usado | Não construa nada em cima dele sem antes implementá-lo |
+
+---
+
+## 9. Para testar tudo isso sem equipamento
+
+```bash
+npx tsx --env-file=.env scripts/demo/popular.ts          # condomínio completo, com histórico
+npx tsx --env-file=.env scripts/demo/criar-sindico.ts    # síndico que entra sem código
+npx tsx --env-file=.env scripts/criar-superadmin.ts admin@teste.local "Admin" --sem-codigo
+node scripts/demo/placa-de-rele-falsa.mjs                # portão de mentira na porta 9100
+```
+
+Com esses quatro você percorre o caminho inteiro do §6 na sua máquina: cria
+condomínio, cria síndico, inscreve servidor local, cria portão, aponta o
+`portoes.json` para a placa falsa e vê o portão percorrer
+`AUTORIZADO → ABRINDO → ABERTO → FECHANDO → FECHADO` na tela da portaria.
+
+O `--sem-codigo` **só vale fora de produção**: a API se recusa a subir com
+`NODE_ENV=production` e a lista de dispensa preenchida, e toda entrada por esse
+caminho fica na auditoria.
