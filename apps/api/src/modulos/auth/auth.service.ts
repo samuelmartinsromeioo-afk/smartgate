@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
-import { ForbiddenException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import type { Papel } from '@prisma/client';
 
@@ -41,6 +41,9 @@ export class AuthService {
   private readonly cifra: Cifra;
   /** Hash de uma senha que ninguém tem: iguala o tempo de resposta de e-mail inexistente. */
   private hashFalso: Promise<string> | null = null;
+  private readonly ambiente: Config['NODE_ENV'];
+  /** E-mails dispensados do segundo fator (só fora de produção). Ver `MFA_DISPENSADO_PARA`. */
+  private readonly dispensadosDeMfa: readonly string[];
 
   constructor(
     private readonly banco: BancoService,
@@ -48,6 +51,14 @@ export class AuthService {
     @Inject(CONFIG) config: Config,
   ) {
     this.cifra = Cifra.daChave(config.CHAVE_DE_CIFRA);
+    this.ambiente = config.NODE_ENV;
+    this.dispensadosDeMfa = config.MFA_DISPENSADO_PARA;
+    if (this.dispensadosDeMfa.length > 0) {
+      new Logger(AuthService.name).warn(
+        `MFA_DISPENSADO_PARA está preenchido: ${this.dispensadosDeMfa.join(', ')} entram SEM o segundo fator. ` +
+          'Só vale fora de produção — a API se recusa a subir assim com NODE_ENV=production.',
+      );
+    }
   }
 
   async entrar(email: string, senha: string, ctx: Contexto): Promise<ResultadoDoLogin> {
@@ -63,6 +74,18 @@ export class AuthService {
       throw negado();
     }
     if (usuario.situacao !== 'ATIVO') throw negado();
+
+    // Conta dispensada do segundo fator (demonstração/desenvolvimento): entra
+    // direto, com ou sem MFA configurado, e DEIXA RASTRO na auditoria. Em
+    // produção a lista é sempre vazia — a configuração não deixa subir de outro
+    // jeito —, mas a checagem do ambiente fica aqui também, de propósito.
+    if (this.dispensaDeMfa(usuario.email)) {
+      await this.zerarFalhas(usuario.id);
+      await this.banco.comPlataforma('auditar entrada com segundo fator dispensado', (tx) =>
+        auditar(tx, { acao: 'LOGIN_SEM_SEGUNDO_FATOR_DISPENSADO', autorId: usuario.id, ip: ctx.ip }),
+      );
+      return this.abrirSessao(usuario.id, ctx);
+    }
 
     if (usuario.mfaAtivadoEm != null) return { etapa: 'MFA', desafio: await this.desafio(usuario.id, 'mfa') };
     if (await this.exigeMfa(usuario.id)) return { etapa: 'CONFIGURAR_MFA', desafio: await this.desafio(usuario.id, 'configurar-mfa') };
@@ -194,6 +217,12 @@ export class AuthService {
   }
 
   // --- internos ---------------------------------------------------------------
+
+  /** Nunca verdadeiro em produção, por mais que o ambiente diga o contrário. */
+  private dispensaDeMfa(email: string): boolean {
+    if (this.ambiente === 'production') return false;
+    return this.dispensadosDeMfa.includes(email.trim().toLowerCase());
+  }
 
   private async exigeMfa(usuarioId: string): Promise<boolean> {
     const n = await this.banco.comPlataforma('verificar exigência de MFA', (tx) =>

@@ -16,6 +16,36 @@ const esquema = z.object({
   NUVEM_CHAVE_PRIVADA: z.string().min(40),
   NUVEM_CHAVE_PUBLICA: z.string().min(40),
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
+  /**
+   * Contas que entram SEM o segundo fator, separadas por vírgula.
+   *
+   * Existe para demonstração e desenvolvimento: ver o painel de síndica sem
+   * precisar de um aplicativo autenticador do lado. Fora disso é um buraco, e
+   * por isso a API SE RECUSA A SUBIR em produção com a lista preenchida (ver o
+   * `superRefine` abaixo) — não é um aviso que dá para ignorar.
+   *
+   * Toda entrada por esse caminho vira registro de auditoria
+   * (`LOGIN_SEM_SEGUNDO_FATOR_DISPENSADO`): dispensar o fator não dispensa a
+   * trilha.
+   */
+  MFA_DISPENSADO_PARA: z
+    .string()
+    .default('')
+    .transform((v) =>
+      v
+        .split(',')
+        .map((e) => e.trim().toLowerCase())
+        .filter((e) => e !== ''),
+    ),
+}).superRefine((c, ctx) => {
+  if (c.NODE_ENV === 'production' && c.MFA_DISPENSADO_PARA.length > 0) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['MFA_DISPENSADO_PARA'],
+      message:
+        'tem de ficar vazio em produção — o segundo fator é obrigatório para síndico, administrador, suporte e superadmin (Fase 1)',
+    });
+  }
 });
 
 export type Config = z.infer<typeof esquema>;

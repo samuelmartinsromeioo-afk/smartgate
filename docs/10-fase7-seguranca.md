@@ -337,6 +337,36 @@ operador adivinhar.
 
 ---
 
+## 7.5. A dispensa de segundo fator para demonstração
+
+Acrescentada depois da fase, a pedido: olhar o painel de síndica exigia digitar
+um código de aplicativo autenticador a cada entrada, e a decisão da Fase 1 não
+abre exceção por papel.
+
+A exceção é **por conta e nomeada**: `MFA_DISPENSADO_PARA` no ambiente lista
+e-mails que entram direto. `scripts/demo/criar-sindico.ts` cria a conta e
+escreve a linha.
+
+Furar o próprio controle é o tipo de coisa que vaza para produção meses depois,
+então a dispensa tem três travas, e nenhuma delas depende de alguém lembrar:
+
+| Trava | Onde | O que faz |
+|---|---|---|
+| Recusa de partida | `apps/api/src/nucleo/config.ts` | Com `NODE_ENV=production` e a lista preenchida, a configuração não valida e a API **não sobe**, nomeando o campo |
+| Segunda checagem | `AuthService.dispensaDeMfa` | Devolve `false` em produção mesmo que a lista chegue preenchida — de propósito redundante com a trava acima |
+| Rastro | auditoria | Toda entrada assim grava `LOGIN_SEM_SEGUNDO_FATOR_DISPENSADO` com autor e IP |
+
+Mais um `WARN` nomeando as contas em todo boot, para que ninguém descubra isso
+por acidente.
+
+A diferença entre isto e um interruptor global tipo `MFA_DESLIGADO=1` é que aqui
+quem configura precisa **escrever o e-mail da conta**: não há como desligar o
+segundo fator do condomínio inteiro sem listar nominalmente cada pessoa, e a
+auditoria mostra exatamente quem entrou por esse caminho. `MFA_DESLIGADO=1` em
+produção seria um caractere; isto não sobe de jeito nenhum.
+
+---
+
 ## 8. O que NÃO está entregue
 
 Honestamente listado, porque o §24 cobra cada um.

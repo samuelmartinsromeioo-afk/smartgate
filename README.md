@@ -139,6 +139,7 @@ fictício para olhar o produto funcionando — **não é teste e não roda na CI
 ```bash
 npx tsx --env-file=.env scripts/demo/popular.ts        # condomínio, moradores, veículos, 2 semanas de histórico
 npx tsx scripts/demo/codigo.ts                        # código do MFA da síndica de demonstração
+npx tsx --env-file=.env scripts/demo/criar-sindico.ts # conta de síndico que entra SEM código (ver abaixo)
 npx tsx --env-file=.env scripts/demo/servidor-local.ts # token para inscrever um servidor local
 node scripts/demo/placa-de-rele-falsa.mjs             # portão de mentira na porta 9100, para a portaria ter um portão
 ```
@@ -158,6 +159,39 @@ anterior (condomínio desativado, com sufixo no nome) e cria outra com os mesmos
 nomes e senhas — ele não apaga a anterior porque histórico e auditoria têm
 gatilho de somente-inserção no banco, e isso vale inclusive para um script de
 demonstração.
+
+### Entrar no painel sem o segundo fator
+
+Síndico, administrador, suporte e superadmin **têm** de usar segundo fator
+(decisão da Fase 1), e digitar código de aplicativo autenticador a cada login
+atrapalha quem só quer olhar as telas. Para isso existe
+`scripts/demo/criar-sindico.ts`: ele cria a conta com papel de síndico no
+condomínio da demonstração e põe o e-mail em `MFA_DISPENSADO_PARA` no `.env`.
+
+```bash
+npx tsx --env-file=.env scripts/demo/criar-sindico.ts
+# ou: ... criar-sindico.ts eu@teste.local "Meu Nome" MinhaSenha@2026
+```
+
+Reinicie a API depois (ela lê o `.env` na partida) e entre em
+<http://localhost:4000> — o login devolve `PRONTO` direto, sem o passo do
+código.
+
+A dispensa é **por conta** e tem três travas:
+
+- **não vale em produção**: com `NODE_ENV=production` e a lista preenchida a API
+  se recusa a subir, com a mensagem dizendo por quê — não é um aviso que dá para
+  deixar passar;
+- **grita na partida**: com alguém na lista, o `AuthService` registra um `WARN`
+  nomeando as contas dispensadas em todo boot;
+- **deixa rastro**: toda entrada por esse caminho grava
+  `LOGIN_SEM_SEGUNDO_FATOR_DISPENSADO` na auditoria, com autor e IP. Dispensar o
+  fator não dispensa a trilha.
+
+As outras contas não mudam: `sindico@demonstracao.local` continua parando no
+passo `MFA`. Para voltar ao normal, apague o e-mail da linha
+`MFA_DISPENSADO_PARA` do `.env` e reinicie — a conta continua de pé e volta a
+configurar um segundo fator na primeira entrada.
 
 Com a internet fora, síndico e porteiro operam pelo próprio servidor local
 (`bloquear-placa`, `liberar-placa`, `bloquear-portao`, `registrar-manual`); toda
