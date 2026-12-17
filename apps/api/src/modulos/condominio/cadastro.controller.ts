@@ -33,6 +33,17 @@ const situacaoSchema = z.object({
   situacao: z.enum(['PENDENTE', 'APROVADO', 'RECUSADO', 'TODOS']).default('PENDENTE'),
 });
 const abrirSchema = z.object({ pedidosAbertos: z.boolean() });
+const girarSchema = z.object({
+  /**
+   * Por quantos dias o link vale. `null` = sem prazo.
+   *
+   * Tem padrão de 30 dias, e não "sem prazo", de propósito: o caminho fácil tem
+   * de ser o seguro. Quem quiser link eterno escolhe isso explicitamente.
+   */
+  diasDeValidade: z.number().int().min(1).max(365).nullable().default(30),
+  /** Quantas pessoas podem entrar por ele. `null` = sem teto. */
+  usos: z.number().int().min(1).max(500).nullable().default(null),
+});
 
 const Id = new ParseUUIDPipe();
 
@@ -119,10 +130,16 @@ export class PedidosDaGestaoController {
     return this.cadastro.verCodigo(cid, u);
   }
 
-  /** Gera um código novo. O anterior deixa de valer na hora. */
+  /** Gera um link novo. O anterior deixa de valer na hora. */
   @Post('codigo-de-entrada')
-  girarCodigo(@Param('condominioId', Id) cid: string, @UsuarioAtual() u: UsuarioAutenticado, @Req() req: Request) {
-    return this.cadastro.girarCodigo(cid, u, req.ip ?? null);
+  girarCodigo(
+    @Param('condominioId', Id) cid: string,
+    @Body() corpo: unknown,
+    @UsuarioAtual() u: UsuarioAutenticado,
+    @Req() req: Request,
+  ) {
+    const d = validar(girarSchema, corpo ?? {});
+    return this.cadastro.girarCodigo(cid, u, req.ip ?? null, { diasDeValidade: d.diasDeValidade, usos: d.usos });
   }
 
   @Post('codigo-de-entrada/abertura')

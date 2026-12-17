@@ -21,6 +21,7 @@ import { BancoService, type Tx } from '../../nucleo/banco/banco.service.js';
 import type { UsuarioAutenticado } from '../../nucleo/http/guardas.js';
 import { VigilanciaService } from '../vigilancia/vigilancia.service.js';
 import { CondominioService } from './condominio.service.js';
+import { lerConfiguracao } from './configuracao.js';
 import { notificar } from './notificacoes.js';
 import { exigirGestao } from './perfil.js';
 
@@ -86,11 +87,21 @@ export class CadastroService {
     const achado = await this.banco.comPlataforma('procurar condomínio pelo código', (tx) =>
       tx.condominio.findFirst({
         where: { codigoDeEntrada: limpo },
-        select: { id: true, nome: true, situacao: true, pedidosAbertos: true },
+        select: {
+          id: true,
+          nome: true,
+          situacao: true,
+          pedidosAbertos: true,
+          codigoExpiraEm: true,
+          codigoUsosRestantes: true,
+        },
       }),
     );
 
-    if (achado == null || achado.situacao !== 'ATIVO' || !achado.pedidosAbertos) {
+    // Link vencido e link esgotado respondem como link que não existe. É a
+    // mesma regra do resto desta rota: qualquer diferença vira um jeito de
+    // descobrir que o código É de alguém, mesmo não servindo mais.
+    if (achado == null || achado.situacao !== 'ATIVO' || !achado.pedidosAbertos || linkEsgotado(achado)) {
       // MESMA resposta nos três casos, de propósito: ver o comentário do topo.
       await this.vigilancia.registrarCodigoErrado(usuarioId, ip);
       throw naoEncontrado();
@@ -124,11 +135,18 @@ export class CadastroService {
     return this.banco.comCondominio(condominioId, async (tx) => {
       const cond = await tx.condominio.findUnique({
         where: { id: condominioId },
-        select: { situacao: true, pedidosAbertos: true },
+        select: {
+          situacao: true,
+          pedidosAbertos: true,
+          codigoExpiraEm: true,
+          codigoUsosRestantes: true,
+          configuracao: true,
+        },
       });
-      if (cond == null || cond.situacao !== 'ATIVO' || !cond.pedidosAbertos) {
-        throw new NotFoundException({ codigo: 'CONDOMINIO_NAO_ENCONTRADO', mensagem: 'Este condomínio não está aceitando pedidos.' });
+      if (cond == null || cond.situacao !== 'ATIVO' || !cond.pedidosAbertos || linkEsgotado(cond)) {
+        throw new NotFoundException({ codigo: 'CONDOMINIO_NAO_ENCONTRADO', mensagem: 'Este convite não vale mais. Peça um novo ao síndico.' });
       }
+      const cfg = lerConfiguracao(cond.configuracao);
 
       const unidade = await tx.unidade.findFirst({
         where: { id: d.unidadeId, condominioId, situacao: 'ATIVA' },
@@ -158,27 +176,66 @@ export class CadastroService {
         });
       }
 
+      const automatico = cfg.aprovacaoDeMorador === 'AUTOMATICA';
+
       const pedido = await tx.pedidoDeCadastro.create({
-        data: { condominioId, usuarioId, unidadeId: unidade.id, tipo: d.tipo, ip },
+        data: {
+          condominioId,
+          usuarioId,
+          unidadeId: unidade.id,
+          tipo: d.tipo,
+          ip,
+          // Entrada automática já nasce decidida: o registro continua existindo
+          // porque a auditoria precisa saber POR ONDE a pessoa entrou — pelo
+          // link ou pela mão do síndico.
+          ...(automatico ? { situacao: 'APROVADO' as const, decididoEm: new Date(), unidadeAprovadaId: unidade.id } : {}),
+        },
         select: { id: true, criadoEm: true, situacao: true },
       });
 
+      if (automatico) {
+        await tx.morador.upsert({
+          where: { usuarioId_unidadeId: { usuarioId, unidadeId: unidade.id } },
+          create: { condominioId, usuarioId, unidadeId: unidade.id, tipo: d.tipo, situacao: 'ATIVO' },
+          update: { situacao: 'ATIVO', tipo: d.tipo },
+          select: { id: true },
+        });
+        await tx.papelDoUsuario.createMany({
+          data: [{ usuarioId, condominioId, papel: 'MORADOR' }],
+          skipDuplicates: true,
+        });
+        // Um uso a menos no link. `decrement` no banco, e não ler-e-gravar:
+        // duas pessoas abrindo o link ao mesmo tempo não podem gastar o mesmo uso.
+        if (cond.codigoUsosRestantes != null) {
+          await tx.condominio.update({
+            where: { id: condominioId },
+            data: { codigoUsosRestantes: { decrement: 1 } },
+          });
+        }
+      }
+
       await auditar(tx, {
-        acao: 'PEDIDO_DE_CADASTRO_CRIADO',
+        acao: automatico ? 'MORADOR_ENTROU_PELO_LINK' : 'PEDIDO_DE_CADASTRO_CRIADO',
         condominioId,
         autorId: usuarioId,
         entidade: 'pedido_de_cadastro',
         entidadeId: pedido.id,
-        depois: { unidadeId: unidade.id, tipo: d.tipo },
+        depois: { unidadeId: unidade.id, tipo: d.tipo, automatico },
         ip,
       });
 
+      // A gestão é avisada NOS DOIS CASOS. Na entrada automática o aviso não
+      // pede ação — ele existe para o síndico saber quem entrou no prédio dele
+      // sem ter de ir procurar. Entrada silenciosa é o que faz um link vazado
+      // passar despercebido por semanas.
       await notificar(tx, {
         condominioId,
         papeis: ['SINDICO', 'ADMIN_CONDOMINIO'],
-        tipo: 'PEDIDO_DE_CADASTRO',
-        titulo: 'Novo pedido de cadastro',
-        corpo: `Alguém pediu para entrar na unidade ${rotulo(unidade)}. Abra "Moradores" para aprovar ou recusar.`,
+        tipo: automatico ? 'MORADOR_ENTROU_PELO_LINK' : 'PEDIDO_DE_CADASTRO',
+        titulo: automatico ? 'Entrou um morador novo' : 'Novo pedido de cadastro',
+        corpo: automatico
+          ? `Alguém entrou pelo link na unidade ${rotulo(unidade)}. Se não reconhecer, abra "Moradores" para desligar e gerar um link novo.`
+          : `Alguém pediu para entrar na unidade ${rotulo(unidade)}. Abra "Moradores" para aprovar ou recusar.`,
         dados: { pedidoId: pedido.id },
       });
 
@@ -367,25 +424,99 @@ export class CadastroService {
       exigirGestao(perfil);
       const c = await tx.condominio.findUniqueOrThrow({
         where: { id: condominioId },
-        select: { codigoDeEntrada: true, codigoGeradoEm: true, pedidosAbertos: true },
+        select: {
+          nome: true,
+          codigoDeEntrada: true,
+          codigoGeradoEm: true,
+          codigoExpiraEm: true,
+          codigoUsosRestantes: true,
+          pedidosAbertos: true,
+          configuracao: true,
+        },
       });
+      const cfg = lerConfiguracao(c.configuracao);
+      const valendo = c.codigoDeEntrada != null && c.pedidosAbertos && !linkEsgotado(c);
       return {
         codigo: formatar(c.codigoDeEntrada),
+        link: this.montarLink(c.codigoDeEntrada),
+        avisoSobreOLink: this.avisoSobreOLink(),
+        /** Texto pronto para colar no grupo do condomínio. */
+        mensagemParaCompartilhar: this.montarMensagem(c.nome, c.codigoDeEntrada),
         geradoEm: c.codigoGeradoEm,
+        expiraEm: c.codigoExpiraEm,
+        usosRestantes: c.codigoUsosRestantes,
         pedidosAbertos: c.pedidosAbertos,
+        valendo,
+        entradaAutomatica: cfg.aprovacaoDeMorador === 'AUTOMATICA',
         pendentes: await tx.pedidoDeCadastro.count({ where: { condominioId, situacao: 'PENDENTE' } }),
       };
     });
   }
 
+  /**
+   * O link que o síndico manda no grupo.
+   *
+   * Aponta para o PAINEL, e não direto para o aplicativo: quem recebe pode
+   * estar no computador, ou sem o app instalado, e uma página sabe dizer "baixe
+   * o aplicativo" — um `smartgate://` em celular sem o app não faz nada e a
+   * pessoa acha que o link está quebrado. A página leva para a loja e abre o
+   * app com o código já preenchido.
+   */
+  private montarLink(codigo: string | null): string | null {
+    if (codigo == null) return null;
+    return `${enderecoDoPainel()}/entrar/${codigo}`;
+  }
+
+  /**
+   * O link serve para MANDAR PARA OUTRAS PESSOAS. Apontando para `localhost`
+   * (ou para um IP de rede local), ele funciona na máquina de quem instalou e
+   * morre no celular de todo mundo.
+   *
+   * Isto é dito para a tela em vez de escondido, porque o sintoma — "mandei o
+   * link no grupo e ninguém conseguiu" — não aponta para a causa, e o síndico
+   * vai culpar o sistema, com razão.
+   */
+  private avisoSobreOLink(): string | null {
+    const base = enderecoDoPainel();
+    if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(base)) {
+      return 'Este link só funciona neste computador. Para mandar aos moradores, quem instalou precisa configurar o endereço público do sistema (ENDERECO_DO_PAINEL).';
+    }
+    if (/^http:\/\//.test(base)) {
+      return 'Este link usa http, sem segurança. Antes de mandar aos moradores, quem instalou precisa configurar HTTPS.';
+    }
+    return null;
+  }
+
+  private montarMensagem(nome: string, codigo: string | null): string | null {
+    const link = this.montarLink(codigo);
+    if (link == null) return null;
+    return [
+      `Moradores do ${nome}:`,
+      '',
+      'Para cadastrar o seu carro no portão, abra o link abaixo e preencha os seus dados.',
+      '',
+      link,
+      '',
+      `Se preferir, baixe o aplicativo SmartGate e use o código ${formatar(codigo)}.`,
+      '',
+      'Não repasse este link para fora do condomínio.',
+    ].join('\n');
+  }
+
   /** Gera um código novo. O anterior **deixa de valer na hora**. */
-  async girarCodigo(condominioId: string, quem: UsuarioAutenticado, ip: string | null) {
+  async girarCodigo(
+    condominioId: string,
+    quem: UsuarioAutenticado,
+    ip: string | null,
+    limites: { diasDeValidade: number | null; usos: number | null } = { diasDeValidade: null, usos: null },
+  ) {
     return this.cond.ler(condominioId, quem, async (tx, perfil) => {
       exigirGestao(perfil);
       const antes = await tx.condominio.findUniqueOrThrow({
         where: { id: condominioId },
-        select: { codigoDeEntrada: true },
+        select: { codigoDeEntrada: true, nome: true },
       });
+      const nomeDoCondominio = antes.nome;
 
       // O código é único no banco inteiro; colisão é improvável mas possível, e
       // tentar de novo é mais barato que explicar um erro de unicidade.
@@ -404,7 +535,13 @@ export class CadastroService {
 
       await tx.condominio.update({
         where: { id: condominioId },
-        data: { codigoDeEntrada: codigo, codigoGeradoEm: new Date() },
+        data: {
+          codigoDeEntrada: codigo,
+          codigoGeradoEm: new Date(),
+          codigoExpiraEm:
+            limites.diasDeValidade == null ? null : new Date(Date.now() + limites.diasDeValidade * 86_400_000),
+          codigoUsosRestantes: limites.usos,
+        },
       });
       await auditar(tx, {
         acao: 'CODIGO_DE_ENTRADA_GERADO',
@@ -414,10 +551,15 @@ export class CadastroService {
         entidadeId: condominioId,
         // O código ANTIGO não vai para a auditoria: ele é um segredo de acesso,
         // e a auditoria é lida por mais gente do que quem pode usá-lo.
-        depois: { tinhaCodigoAntes: antes.codigoDeEntrada != null },
+        depois: { tinhaCodigoAntes: antes.codigoDeEntrada != null, diasDeValidade: limites.diasDeValidade, usos: limites.usos },
         ip,
       });
-      return { codigo: formatar(codigo) };
+      return {
+        codigo: formatar(codigo),
+        link: this.montarLink(codigo),
+        mensagemParaCompartilhar: this.montarMensagem(nomeDoCondominio, codigo),
+        avisoSobreOLink: this.avisoSobreOLink(),
+      };
     });
   }
 
@@ -437,6 +579,18 @@ export class CadastroService {
       return { pedidosAbertos: abertos };
     });
   }
+}
+
+/** De onde o link sai. Mesmo padrão do e-mail de recuperação. */
+function enderecoDoPainel(): string {
+  return (process.env.ENDERECO_DO_PAINEL ?? 'http://localhost:4000').replace(/\/$/, '');
+}
+
+/** Link vencido ou sem usos sobrando não vale mais. */
+function linkEsgotado(c: { codigoExpiraEm: Date | null; codigoUsosRestantes: number | null }): boolean {
+  if (c.codigoExpiraEm != null && c.codigoExpiraEm <= new Date()) return true;
+  if (c.codigoUsosRestantes != null && c.codigoUsosRestantes <= 0) return true;
+  return false;
 }
 
 function rotulo(u: { bloco: string; numero: string }): string {

@@ -9,6 +9,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 
 import { criarAppModule } from './app.module.js';
+import { paginaDoConvite } from './nucleo/http/pagina-do-convite.js';
 import { lerConfig } from './nucleo/config.js';
 import { SyncGateway } from './modulos/sync/sync.gateway.js';
 
@@ -19,6 +20,7 @@ async function iniciar(): Promise<void> {
   app.disable('x-powered-by');
   app.use(helmet());
   app.useBodyParser('json', { limit: '100kb' });
+  servirConvite(app);
   servirPainel(app);
   servirApp(app);
   app.enableShutdownHooks();
@@ -38,6 +40,31 @@ async function iniciar(): Promise<void> {
  * Os caminhos da API vêm antes; o resto cai no index.html, porque a
  * navegação do painel é no cliente.
  */
+/**
+ * A página do convite: `/entrar/<codigo>`.
+ *
+ * Fica ANTES do painel de propósito. O painel serve o index.html para qualquer
+ * caminho desconhecido (é uma SPA), então sem este desvio o convite abriria o
+ * painel de login — que não é o que a pessoa precisa ver.
+ */
+function servirConvite(app: NestExpressApplication): void {
+  app.use(
+    (
+      req: { method: string; path: string },
+      res: { type(t: string): void; send(c: string): void; setHeader(n: string, v: string): void },
+      proximo: () => void,
+    ) => {
+      if (req.method !== 'GET') return proximo();
+      const m = /^\/entrar\/([A-Za-z0-9-]{4,16})$/.exec(req.path);
+      if (m?.[1] == null) return proximo();
+      // Convite não se guarda em cache: o link pode ser girado a qualquer hora.
+      res.setHeader('cache-control', 'no-store');
+      res.type('text/html; charset=utf-8');
+      return res.send(paginaDoConvite(m[1]));
+    },
+  );
+}
+
 function servirPainel(app: NestExpressApplication): void {
   const pasta = process.env.SITE_DO_PAINEL;
   if (pasta == null || pasta.length === 0) return;

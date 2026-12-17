@@ -6,8 +6,9 @@
  * erro mais comum de quem se cadastra, e sem isso ele teria de recusar e pedir
  * para a pessoa tentar de novo.
  */
+import * as Clipboard from 'expo-clipboard';
 import { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
 import { ErroDaApi } from '../../src/api/erros';
 import { useApp } from '../../src/estado';
@@ -105,15 +106,15 @@ export default function Moradores() {
     >
       {/* --- o código do condomínio -------------------------------------- */}
       {dados?.codigo != null ? (
-        <Cartao titulo="Código para os moradores se cadastrarem">
+        <Cartao titulo="Convite para os moradores">
           {dados.codigo.codigo == null ? (
             <>
               <Text style={estilos.explicacao}>
-                Ainda não existe código. Gere um e ponha no mural ou mande no grupo do condomínio — é com ele que o
-                morador se cadastra sozinho.
+                Ainda não existe convite. Gere um e mande no grupo do condomínio: o morador abre o link, preenche os
+                dados e já fica cadastrado.
               </Text>
               <Botao tipo="confirmar" aoTocar={async () => { await api.girarCodigo(id); await atualizar(); }}>
-                Gerar o código
+                Gerar o convite
               </Botao>
             </>
           ) : (
@@ -121,11 +122,47 @@ export default function Moradores() {
               <Text style={estilos.codigo} selectable accessibilityLabel={`Código ${dados.codigo.codigo.split('').join(' ')}`}>
                 {dados.codigo.codigo}
               </Text>
-              <Text style={estilos.ajuda}>
-                {dados.codigo.pedidosAbertos
-                  ? 'Os pedidos estão abertos. Quem tiver este código pode pedir para entrar.'
-                  : 'Os pedidos estão FECHADOS. Ninguém consegue se cadastrar, mesmo com o código.'}
+                <Text style={estilos.ajuda}>
+                {!dados.codigo.valendo
+                  ? 'Este convite NÃO vale mais. Gere um novo para os moradores conseguirem entrar.'
+                  : dados.codigo.entradaAutomatica
+                    ? 'Quem abrir este link e preencher JÁ ENTRA como morador, sem passar por você.'
+                    : 'Quem abrir este link manda um pedido, e você decide.'}
               </Text>
+              {dados.codigo.expiraEm != null ? (
+                <Text style={estilos.ajuda}>O link vale {quando(dados.codigo.expiraEm)}.</Text>
+              ) : (
+                <Text style={estilos.ajuda}>Este link não tem prazo para vencer.</Text>
+              )}
+              {dados.codigo.usosRestantes != null ? (
+                <Text style={estilos.ajuda}>
+                  Ainda cabem {dados.codigo.usosRestantes} {dados.codigo.usosRestantes === 1 ? 'pessoa' : 'pessoas'} neste link.
+                </Text>
+              ) : null}
+
+              {dados.codigo.avisoSobreOLink != null ? <Aviso tipo="erro" texto={dados.codigo.avisoSobreOLink} /> : null}
+
+              <Botao
+                tipo="confirmar"
+                rotulo="Copiar a mensagem pronta para mandar no grupo do condomínio"
+                aoTocar={async () => {
+                  const texto = dados.codigo?.mensagemParaCompartilhar;
+                  if (texto == null) return;
+                  await Share.share({ message: texto }).catch(() => undefined);
+                }}
+              >
+                Mandar o convite
+              </Botao>
+              <Botao
+                tipo="secundario"
+                aoTocar={async () => {
+                  if (dados.codigo?.link == null) return;
+                  await Clipboard.setStringAsync(dados.codigo.link);
+                  setRecado('Link copiado.');
+                }}
+              >
+                Copiar só o link
+              </Botao>
               <Botao
                 tipo="secundario"
                 aoTocar={async () => {
@@ -143,11 +180,11 @@ export default function Moradores() {
                   await atualizar();
                 }}
               >
-                Gerar um código novo
+                Gerar um convite novo
               </Botao>
               <Text style={estilos.ajuda}>
-                Gerar um código novo faz o anterior deixar de valer na hora. Use se o código tiver saído do grupo do
-                condomínio.
+                O convite novo vale 30 dias, e o anterior deixa de valer na hora. Use quando o link tiver saído do
+                grupo do condomínio — ou de tempos em tempos, por garantia.
               </Text>
             </>
           )}

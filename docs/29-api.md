@@ -112,7 +112,8 @@ linha de outro.
 | GET | `/pedidos` | gestão | A fila. `?situacao=PENDENTE\|APROVADO\|RECUSADO\|TODOS` |
 | POST | `/pedidos/:id/aprovar` | gestão | Cria morador **e** o papel MORADOR numa transação. `{unidadeId?}` corrige o apartamento |
 | POST | `/pedidos/:id/recusar` | gestão | `{motivo}` de 3 a 300 letras. **O morador lê este texto** |
-| GET/POST | `/codigo-de-entrada` | gestão | Ver e girar. Girar **invalida o anterior na hora** |
+| GET | `/codigo-de-entrada` | gestão | O código, o **link pronto para mandar**, a mensagem para colar no grupo, prazo, usos restantes e se a entrada é automática |
+| POST | `/codigo-de-entrada` | gestão | Gera outro. `{diasDeValidade?, usos?}` — **padrão 30 dias**. Invalida o anterior **na hora** |
 | POST | `/codigo-de-entrada/abertura` | gestão | `{pedidosAbertos}`. Fecha sem trocar o código |
 
 > **Não existe lista nem busca de condomínios**, e não deve passar a existir: ela
@@ -125,6 +126,21 @@ linha de outro.
 > Enquanto o pedido está pendente a pessoa **não tem papel** no condomínio, então
 > carro, visitante e histórico respondem 403 pela trava que já existe. Não há
 > checagem nova que alguém possa esquecer numa rota futura.
+>
+> **`aprovacaoDeMorador` decide se existe fila.** No padrão `AUTOMATICA`, `POST
+> /pedidos` já devolve `APROVADO` e a pessoa vira moradora na mesma transação —
+> é o convite por link. Em `SINDICO`, fica `PENDENTE` e espera.
+>
+> O que segura um link vazado **não é** a boa vontade de quem recebeu: é
+> `diasDeValidade` e `usos` no link. Link vencido, esgotado ou de condomínio com
+> pedidos fechados responde o **mesmo 404** de código inexistente.
+
+#### A página do convite
+
+`GET /entrar/<codigo>` é **pública** e não consulta nada: devolve HTML que mostra
+o código, oferece abrir o aplicativo (`smartgate://entrar/<codigo>`) e explica
+como instalar. Ela **não diz se o código existe** — se dissesse, seria o
+verificador público de condomínios que o resto do sistema evita.
 
 #### Moradores
 

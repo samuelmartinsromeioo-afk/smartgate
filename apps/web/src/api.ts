@@ -122,8 +122,15 @@ export interface PedidoDeCadastro {
 
 export interface CodigoDeEntrada {
   readonly codigo: string | null;
+  readonly link: string | null;
+  readonly mensagemParaCompartilhar: string | null;
+  readonly avisoSobreOLink: string | null;
   readonly geradoEm: string | null;
+  readonly expiraEm: string | null;
+  readonly usosRestantes: number | null;
   readonly pedidosAbertos: boolean;
+  readonly valendo: boolean;
+  readonly entradaAutomatica: boolean;
   readonly pendentes: number;
 }
 
@@ -359,7 +366,11 @@ export const api = {
   recusarPedido: (c: string, id: string, motivo: string) =>
     pedir<unknown>(`condominios/${c}/pedidos/${id}/recusar`, { metodo: 'POST', corpo: { motivo } }),
   codigoDeEntrada: (c: string) => pedir<CodigoDeEntrada>(`condominios/${c}/codigo-de-entrada`),
-  girarCodigo: (c: string) => pedir<{ codigo: string }>(`condominios/${c}/codigo-de-entrada`, { metodo: 'POST', corpo: {} }),
+  girarCodigo: (c: string, diasDeValidade: number | null = 30, usos: number | null = null) =>
+    pedir<{ codigo: string; link: string | null }>(`condominios/${c}/codigo-de-entrada`, {
+      metodo: 'POST',
+      corpo: { diasDeValidade, usos },
+    }),
   abrirPedidos: (c: string, pedidosAbertos: boolean) =>
     pedir<{ pedidosAbertos: boolean }>(`condominios/${c}/codigo-de-entrada/abertura`, { metodo: 'POST', corpo: { pedidosAbertos } }),
   criarMorador: (c: string, corpo: { unidadeId: string; nome: string; email: string; tipo: string }) =>

@@ -54,6 +54,14 @@ model Condominio {
   /// é o que resolve "o código vazou no grupo errado".
   codigoDeEntrada    String?              @unique @map("codigo_de_entrada")
   codigoGeradoEm     DateTime?            @map("codigo_gerado_em") @db.Timestamptz(3)
+  /// Até quando o link vale. Nulo = sem prazo.
+  ///
+  /// Link de convite circula: é mandado no grupo, reencaminhado, fica no
+  /// histórico do celular de quem saiu do condomínio. Prazo é o que faz um link
+  /// vazado parar de valer sozinho, sem ninguém precisar lembrar.
+  codigoExpiraEm     DateTime?            @map("codigo_expira_em") @db.Timestamptz(3)
+  /// Quantas pessoas ainda podem entrar por este link. Nulo = sem teto.
+  codigoUsosRestantes Int?                @map("codigo_usos_restantes")
   /// O síndico pode fechar os pedidos sem trocar o código (fim da temporada de
   /// mudanças, por exemplo). Fechado, o código existe e não serve para nada.
   pedidosAbertos     Boolean              @default(true) @map("pedidos_abertos")

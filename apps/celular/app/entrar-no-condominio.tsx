@@ -10,10 +10,11 @@
  * percebe antes de mandar o pedido para o síndico errado.
  */
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ErroDaApi } from '../src/api/erros';
+import { pegarConvite } from '../src/convite';
 import { useApp } from '../src/estado';
 import { unidade as nomeDaUnidade } from '../src/formato/texto';
 import { Botao } from '../src/ui/Botao';
@@ -34,6 +35,7 @@ export default function EntrarNoCondominio() {
   const [unidade, setUnidade] = useState<Unidade | null>(null);
   const [trabalhando, setTrabalhando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const jaUsouOConvite = useRef(false);
 
   const falhou = (e: unknown, padrao: string) => setErro(e instanceof ErroDaApi ? e.message : padrao);
 
@@ -64,6 +66,26 @@ export default function EntrarNoCondominio() {
       setTrabalhando(false);
     }
   }
+
+  // Veio de um link: pula a digitação e já procura o condomínio.
+  useEffect(() => {
+    if (jaUsouOConvite.current) return;
+    const doLink = pegarConvite();
+    if (doLink == null || doLink === '') return;
+    jaUsouOConvite.current = true;
+    setCodigo(doLink);
+    setTrabalhando(true);
+    void api
+      .condominioPeloCodigo(doLink)
+      .then((c) => {
+        setAchado(c);
+        setPasso('CONFIRMAR');
+      })
+      .catch((e: unknown) => falhou(e, 'Este convite não vale mais. Peça um novo ao síndico.'))
+      .finally(() => setTrabalhando(false));
+    // `jaUsouOConvite` é o que garante uma vez só, e não a lista de
+    // dependências: `api` é estável e o convite é lido e esquecido.
+  }, [api]);
 
   return (
     <ScrollView style={estilos.fundo} contentContainerStyle={estilos.conteudo}>

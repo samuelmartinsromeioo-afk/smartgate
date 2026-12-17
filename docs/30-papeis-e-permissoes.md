@@ -38,6 +38,35 @@ da gestão.
 | `PORTEIRO` | Um condomínio | Opera a tela da guarita; decide os casos duvidosos | Não |
 | `MORADOR` | Uma ou mais unidades | Os próprios veículos, visitantes e histórico | Não |
 
+### O convite por link, e o que ele custa
+
+O síndico manda um link no grupo; quem abre, preenche e **já é morador**. É o
+caminho padrão (`aprovacaoDeMorador: AUTOMATICA`), porque é o que o condomínio
+quer na prática.
+
+Vale saber o que isso significa, porque não é óbvio:
+
+> **Morador libera visitante, e liberar visitante abre o portão para uma placa
+> que ele escolhe.** Então quem tiver o link tem, na prática, um jeito de abrir
+> o portão. Link de WhatsApp é reencaminhado, fica no celular de quem já se
+> mudou, e vai parar em grupo de prédio vizinho.
+
+O que segura isso **não é confiar em quem recebeu**, são três coisas, e todas
+estão no produto:
+
+| Proteção | Como funciona |
+|---|---|
+| **Prazo** | O link vale 30 dias por padrão. Quem quiser eterno escolhe isso explicitamente |
+| **Número de usos** | O síndico pode dizer "este link serve para 12 pessoas" |
+| **Aviso a cada entrada** | O síndico recebe "entrou um morador novo" com a unidade. Entrada silenciosa é o que faz um vazamento passar semanas despercebido |
+
+E a saída, quando algo der errado: **gerar um convite novo** derruba o anterior
+na hora, e **desligar o morador** tira o acesso dele.
+
+Condomínio que prefira conferir pessoa por pessoa troca para
+`aprovacaoDeMorador: SINDICO` e volta a ter fila — a tela de aprovação continua
+lá, inteira.
+
 ### O estado que fica entre "tem conta" e "é morador"
 
 Desde o autocadastro existe um terceiro estado, e ele é o mais importante de
@@ -162,6 +191,7 @@ em seguida — é assim que uma decisão na nuvem vira comportamento no portão.
 | Ajuste | O que muda |
 |---|---|
 | `aprovacaoDeVeiculo` | `GESTAO` (padrão): veículo do morador nasce pendente. `AUTOMATICA`: entra valendo |
+| `aprovacaoDeMorador` | `AUTOMATICA` (padrão): quem abre o link e preenche **já é morador**. `SINDICO`: fila de aprovação. Ver o aviso abaixo |
 | `veiculosPorUnidade` | Quantos carros cada apartamento pode ter. **Padrão: sem limite.** Contam ATIVOS **e** PENDENTES — senão bastaria pedir dez de uma vez. Uma unidade pode ter exceção, para a cobertura com duas vagas |
 | `limitesDeConfianca` | A partir de que confiança da leitura o portão abre sozinho, e abaixo de que vai para a portaria |
 | `exigirDuasLeituras` | Confirmar a placa em dois quadros antes de abrir (padrão: sim) |

@@ -26,6 +26,23 @@ export const configuracaoDoCondominioSchema = configuracaoLocalSchema.extend({
    * apartamento com duas vagas.
    */
   veiculosPorUnidade: z.number().int().min(1).max(20).nullable(),
+  /**
+   * Como o morador entra no condomínio.
+   *
+   * `AUTOMATICA` (padrão): quem abre o link e preenche **já vira morador**, sem
+   * espera. É o que o condomínio costuma querer, e o que torna o convite por
+   * link útil de verdade.
+   *
+   * `SINDICO`: o pedido fica numa fila e o síndico decide.
+   *
+   * A diferença não é de conveniência, é de risco, e está escrita aqui para
+   * quem for mexer saber o que está mexendo: **morador libera visitante, e
+   * liberar visitante abre o portão para uma placa escolhida por ele.** Com
+   * entrada automática, quem tiver o link tem isso. O que segura o estrago é o
+   * link ter prazo e número de usos (`codigoExpiraEm`, `codigoUsosRestantes`) —
+   * não a boa vontade de quem recebeu.
+   */
+  aprovacaoDeMorador: z.enum(['AUTOMATICA', 'SINDICO']),
 });
 export type ConfiguracaoDoCondominio = z.infer<typeof configuracaoDoCondominioSchema>;
 
@@ -52,6 +69,9 @@ export const CONFIGURACAO_PADRAO: ConfiguracaoDoCondominio = {
   emergenciasPorMesAntesDeAlertar: 3,
   // Sem limite: ver o comentário do campo. Não mudar sem decisão do produto.
   veiculosPorUnidade: null,
+  // Decisão do produto de 16/12/2026: o convite por link entrega morador na
+  // hora. O síndico pode voltar para a fila trocando para 'SINDICO'.
+  aprovacaoDeMorador: 'AUTOMATICA',
 };
 
 /** Lê a configuração salva; o que faltar ou estiver inválido volta ao padrão aprovado. */

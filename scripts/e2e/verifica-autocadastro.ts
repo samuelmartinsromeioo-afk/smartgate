@@ -143,7 +143,16 @@ async function main(): Promise<void> {
   const semCodigo = await http('GET', `/condominios/${condA.id}/codigo-de-entrada`, undefined, tokenA);
   confere('antes de gerar, o código é nulo', semCodigo.status === 200 && semCodigo.corpo.codigo === null, semCodigo.corpo);
 
-  const gerado = await http('POST', `/condominios/${condA.id}/codigo-de-entrada`, {}, tokenA);
+  const gerado = await http('POST', `/condominios/${condA.id}/codigo-de-entrada`, { diasDeValidade: 30 }, tokenA);
+  confere('o convite traz o link pronto para mandar', typeof gerado.corpo.link === 'string' && gerado.corpo.link.includes('/entrar/'), gerado.corpo);
+  confere('e a mensagem pronta para colar no grupo', typeof gerado.corpo.mensagemParaCompartilhar === 'string', gerado.corpo);
+  // O link é para MANDAR a outras pessoas: apontando para localhost, ele morre
+  // no celular de todo mundo. O sistema tem de dizer isso, não entregar calado.
+  confere(
+    'com ENDERECO_DO_PAINEL em localhost, avisa que o link não serve para mandar',
+    typeof gerado.corpo.avisoSobreOLink === 'string' && gerado.corpo.avisoSobreOLink.includes('só funciona neste computador'),
+    gerado.corpo.avisoSobreOLink,
+  );
   confere('o síndico gera o código', gerado.status === 201 && typeof gerado.corpo.codigo === 'string', gerado.corpo);
   const codigoDoCondominio = gerado.corpo.codigo as string;
   confere('o código vem com hífen, para ler e ditar', /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(codigoDoCondominio), codigoDoCondominio);
@@ -181,8 +190,12 @@ async function main(): Promise<void> {
   // --- 4. pedir para entrar --------------------------------------------------
   secao('4. Pedir para entrar');
 
+  // O condomínio A fica no modo SÍNDICO para o resto da suíte exercitar a fila;
+  // a entrada automática, que é o padrão, é testada no §12 com o condomínio B.
+  await http('PUT', `/condominios/${condA.id}/configuracao`, { aprovacaoDeMorador: 'SINDICO' }, tokenA);
+
   const pedido = await http('POST', `/condominios/${condA.id}/pedidos`, { unidadeId: unidadeA.id, tipo: 'TITULAR' }, tokenMorador);
-  confere('o pedido é criado como PENDENTE', pedido.status === 201 && pedido.corpo.situacao === 'PENDENTE', pedido.corpo);
+  confere('no modo SÍNDICO, o pedido fica PENDENTE', pedido.status === 201 && pedido.corpo.situacao === 'PENDENTE', pedido.corpo);
 
   const repetidoPedido = await http('POST', `/condominios/${condA.id}/pedidos`, { unidadeId: unidadeA.id, tipo: 'TITULAR' }, tokenMorador);
   confere('um pedido pendente por pessoa: o segundo é recusado', repetidoPedido.status === 409, repetidoPedido.corpo);
@@ -337,6 +350,78 @@ async function main(): Promise<void> {
     'o código NÃO vai para a auditoria: é segredo de acesso',
     registros.every((r) => !JSON.stringify(r.depois ?? {}).includes(novoCodigo.replace('-', ''))),
     registros,
+  );
+
+  // --- 12. O convite por link, com entrada automática ------------------------
+  secao('12. Convite por link: entra na hora');
+
+  const unidadeB = (await http('POST', `/condominios/${condB.id}/unidades`, { bloco: '', numero: '7' }, tokenB)).corpo;
+  const conviteB = await http('POST', `/condominios/${condB.id}/codigo-de-entrada`, { diasDeValidade: 30, usos: 1 }, tokenB);
+  const codigoB = conviteB.corpo.codigo as string;
+
+  const vizinhoEmail = emailDe('vizinho');
+  await criarConta({ nome: 'Vizinho do Link', email: vizinhoEmail, senha: SENHA_DO_MORADOR, aceitouOsTermos: true });
+  const codigoVizinho = await codigoDoEmail(vizinhoEmail);
+  await http('POST', '/auth/confirmar-email', { email: vizinhoEmail, codigo: codigoVizinho ?? '000000' });
+  const tokenVizinho = await entrar(vizinhoEmail, SENHA_DO_MORADOR);
+
+  const achouB = await http('POST', '/condominios/por-codigo', { codigo: codigoB }, tokenVizinho);
+  confere('o link leva ao condomínio', achouB.status === 201 && achouB.corpo.nome === condB.nome, achouB.corpo);
+
+  const entrouDireto = await http('POST', `/condominios/${condB.id}/pedidos`, { unidadeId: unidadeB.id, tipo: 'TITULAR' }, tokenVizinho);
+  confere('preencheu e JÁ ENTROU, sem fila', entrouDireto.status === 201 && entrouDireto.corpo.situacao === 'APROVADO', entrouDireto.corpo);
+
+  const veiculosDoVizinho = await http('GET', `/condominios/${condB.id}/veiculos`, undefined, await entrar(vizinhoEmail, SENHA_DO_MORADOR));
+  confere('e já consegue usar o condomínio', veiculosDoVizinho.status === 200, veiculosDoVizinho.corpo);
+
+  const papelDoVizinho = await comoPlataforma((tx) =>
+    tx.papelDoUsuario.findMany({ where: { condominioId: condB.id, usuario: { email: vizinhoEmail } }, select: { papel: true } }),
+  );
+  confere('com o papel MORADOR, e só ele', papelDoVizinho.length === 1 && papelDoVizinho[0]?.papel === 'MORADOR', papelDoVizinho);
+
+  const avisoDeB = await http('GET', '/eu/notificacoes', undefined, tokenB);
+  confere(
+    'o síndico é avisado de quem entrou pelo link',
+    avisoDeB.corpo.some((a: { tipo: string }) => a.tipo === 'MORADOR_ENTROU_PELO_LINK'),
+    avisoDeB.corpo,
+  );
+
+  const auditoriaB = await http('GET', `/condominios/${condB.id}/auditoria`, undefined, tokenB);
+  confere(
+    'e a auditoria registra que foi pelo link, não pela mão do síndico',
+    (auditoriaB.corpo as { acao: string }[]).some((r) => r.acao === 'MORADOR_ENTROU_PELO_LINK'),
+    auditoriaB.corpo,
+  );
+
+  // --- 13. O link se esgota e vence -----------------------------------------
+  secao('13. O link se esgota e vence');
+
+  const terceiroEmail = emailDe('tarde-demais');
+  await criarConta({ nome: 'Chegou Tarde', email: terceiroEmail, senha: SENHA_DO_MORADOR, aceitouOsTermos: true });
+  const codigoTerceiro = await codigoDoEmail(terceiroEmail);
+  await http('POST', '/auth/confirmar-email', { email: terceiroEmail, codigo: codigoTerceiro ?? '000000' });
+  const tokenTerceiro = await entrar(terceiroEmail, SENHA_DO_MORADOR);
+
+  const esgotado = await http('POST', '/condominios/por-codigo', { codigo: codigoB }, tokenTerceiro);
+  confere('o link de 1 uso não vale para a segunda pessoa', esgotado.status === 404, esgotado.corpo);
+  confere('e responde IGUAL a um código que não existe', JSON.stringify(esgotado.corpo) === JSON.stringify(inexistente.corpo), {
+    esgotado: esgotado.corpo,
+    inexistente: inexistente.corpo,
+  });
+
+  // Vencimento: o relógio é empurrado no banco, que é o único jeito de testar
+  // prazo sem esperar o prazo passar.
+  const comPrazo = await http('POST', `/condominios/${condB.id}/codigo-de-entrada`, { diasDeValidade: 30 }, tokenB);
+  await comoPlataforma((tx) =>
+    tx.condominio.update({ where: { id: condB.id }, data: { codigoExpiraEm: new Date(Date.now() - 1000) } }),
+  );
+  const vencido = await http('POST', '/condominios/por-codigo', { codigo: comPrazo.corpo.codigo }, tokenTerceiro);
+  confere('link vencido não vale', vencido.status === 404, vencido.corpo);
+
+  const semPrazo = await http('POST', `/condominios/${condB.id}/codigo-de-entrada`, { diasDeValidade: null }, tokenB);
+  confere(
+    'link sem prazo volta a valer (é escolha explícita de quem gerou)',
+    (await http('POST', '/condominios/por-codigo', { codigo: semPrazo.corpo.codigo }, tokenTerceiro)).status === 201,
   );
 
   await nuvem.$disconnect();

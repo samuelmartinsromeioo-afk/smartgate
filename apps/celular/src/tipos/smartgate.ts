@@ -148,8 +148,20 @@ export interface Posso {
 
 export interface CodigoDeEntrada {
   readonly codigo: string | null;
+  /** O endereço que o síndico manda no grupo. */
+  readonly link: string | null;
+  /** Texto pronto para colar, com o link e as instruções. */
+  readonly mensagemParaCompartilhar: string | null;
+  /** Por que este link ainda não serve para mandar a ninguém, se for o caso. */
+  readonly avisoSobreOLink: string | null;
   readonly geradoEm: string | null;
+  readonly expiraEm: string | null;
+  readonly usosRestantes: number | null;
   readonly pedidosAbertos: boolean;
+  /** Falso quando venceu, esgotou ou os pedidos estão fechados. */
+  readonly valendo: boolean;
+  /** Se quem preencher já vira morador, sem passar pelo síndico. */
+  readonly entradaAutomatica: boolean;
   readonly pendentes: number;
 }
 

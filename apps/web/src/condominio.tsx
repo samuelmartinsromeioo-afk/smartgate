@@ -275,8 +275,9 @@ export function PedidosDeCadastro({ condominioId }: { condominioId: string }) {
     <>
       <Cartao titulo="Código para os moradores se cadastrarem">
         <p className="fraco">
-          O morador baixa o aplicativo, cria a conta e digita este código para pedir entrada. Ponha no mural ou mande
-          no grupo. <strong>Gerar um código novo faz o anterior deixar de valer na hora.</strong>
+          Mande este link no grupo do condomínio. O morador abre, cria a conta e escolhe o apartamento
+          {codigo.dados?.entradaAutomatica === true ? ' — e já fica cadastrado, sem passar por você' : ', e você decide'}.{' '}
+          <strong>Gerar um convite novo faz o anterior deixar de valer na hora.</strong>
         </p>
         {codigo.dados?.codigo == null ? (
           <Botao
@@ -295,11 +296,27 @@ export function PedidosDeCadastro({ condominioId }: { condominioId: string }) {
         ) : (
           <>
             <code className="segredo">{codigo.dados.codigo}</code>
+            {codigo.dados.link != null ? <code className="segredo">{codigo.dados.link}</code> : null}
             <p className="fraco">
-              {codigo.dados.pedidosAbertos
-                ? 'Pedidos ABERTOS: quem tiver o código pode pedir para entrar.'
-                : 'Pedidos FECHADOS: ninguém se cadastra, mesmo com o código.'}
+              {!codigo.dados.valendo
+                ? 'Este convite NÃO vale mais: venceu, esgotou ou os pedidos estão fechados.'
+                : codigo.dados.entradaAutomatica
+                  ? 'Quem abrir este link e preencher JÁ ENTRA como morador.'
+                  : 'Quem abrir este link manda um pedido para a fila abaixo.'}
+              {codigo.dados.expiraEm != null ? ` Vale até ${new Date(codigo.dados.expiraEm).toLocaleDateString('pt-BR')}.` : ' Sem prazo para vencer.'}
+              {codigo.dados.usosRestantes != null ? ` Ainda cabem ${codigo.dados.usosRestantes} pessoa(s).` : ''}
             </p>
+            {codigo.dados.avisoSobreOLink != null ? <Aviso texto={codigo.dados.avisoSobreOLink} gravidade="GRAVE" /> : null}
+            {codigo.dados.mensagemParaCompartilhar != null ? (
+              <Botao
+                aoClicar={async () => {
+                  await navigator.clipboard.writeText(codigo.dados?.mensagemParaCompartilhar ?? '');
+                  setAviso({ texto: 'Mensagem copiada. Cole no grupo do condomínio.', gravidade: 'OK' });
+                }}
+              >
+                Copiar a mensagem para o grupo
+              </Botao>
+            ) : null}
             {urlDoQr != null ? <img src={urlDoQr} alt={`QR code do código ${codigo.dados.codigo}`} width={220} height={220} /> : null}
             <div className="linha">
               <Botao
