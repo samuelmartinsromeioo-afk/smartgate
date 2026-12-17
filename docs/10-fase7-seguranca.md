@@ -335,6 +335,27 @@ E então `BACKUP_DATABASE_URL=postgresql://sg_backup:SENHA@host:5432/smartgate`.
 O script detecta a falta disso e imprime este SQL na hora, em vez de deixar o
 operador adivinhar.
 
+### Um sinal quebrado não derruba os outros
+
+Descoberto em 16/12/2026, ao acrescentar dois sinais: os nove eram montados numa
+lista só, dentro de um `try`, e **um deles falhando devolvia lista vazia** — ou
+seja, um erro de SQL num sinal novo apagava a vigilância inteira (força bruta,
+placa clonada, travessia entre condomínios), deixando como único rastro uma
+linha de log que dizia apenas `falha na varredura:`, sem nem o nome do erro.
+
+Foi exatamente o que aconteceu: um `autor_id` onde a coluna é `actor_id`. A
+suíte pegou, com quatro falhas em sequência, todas mostrando `[]`.
+
+Agora cada sinal roda isolado, e o que falha **diz qual é**:
+
+```
+o sinal "códigos de condomínio errados" falhou e foi ignorado nesta varredura: ...
+```
+
+A lição não é sobre o nome da coluna. É que **defesa agrupada num `try` só vira
+defesa nenhuma**: a parte que deveria avisar que algo está errado foi a que
+sumiu calada.
+
 ---
 
 ## 7.5. A dispensa de segundo fator para demonstração

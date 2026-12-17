@@ -161,17 +161,34 @@ export class VigilanciaService implements OnApplicationBootstrap, OnModuleDestro
   async varrer(agora = new Date()): Promise<readonly Achado[]> {
     try {
       const desde = new Date(agora.getTime() - JANELA_MIN * 60_000);
-      const achados = [
-        ...(await this.aberturasNegadas(desde)),
-        ...(await this.placasBloqueadas(desde)),
-        ...(await this.permissoesEmLote(desde)),
-        ...(await this.forcaBrutaDeLogin(desde)),
-        ...(await this.travessiasEntreCondominios(desde)),
-        ...(await this.visitantesDemais(desde)),
-        ...(await this.relogioSuspeito(desde)),
-        ...(await this.pedidosDemais(desde)),
-        ...(await this.codigosErradosDemais(desde)),
+
+      // CADA SINAL É ISOLADO. Antes, os sinais eram montados numa lista só, e um
+      // deles falhando derrubava a varredura inteira pelo `catch` lá embaixo —
+      // ou seja, UM erro de SQL num sinal novo apagava TODOS os alertas de
+      // segurança, calado, menos uma linha de log. Foi o que aconteceu: um
+      // `autor_id` onde a coluna é `actor_id`.
+      //
+      // Agora um sinal quebrado perde só a si mesmo, e grita dizendo qual é.
+      const sinais: readonly [string, () => Promise<Achado[]>][] = [
+        ['aberturas negadas', () => this.aberturasNegadas(desde)],
+        ['placas bloqueadas', () => this.placasBloqueadas(desde)],
+        ['permissões em lote', () => this.permissoesEmLote(desde)],
+        ['força bruta de login', () => this.forcaBrutaDeLogin(desde)],
+        ['travessias entre condomínios', () => this.travessiasEntreCondominios(desde)],
+        ['visitantes demais', () => this.visitantesDemais(desde)],
+        ['relógio suspeito', () => this.relogioSuspeito(desde)],
+        ['pedidos de cadastro demais', () => this.pedidosDemais(desde)],
+        ['códigos de condomínio errados', () => this.codigosErradosDemais(desde)],
       ];
+
+      const achados: Achado[] = [];
+      for (const [nome, rodar] of sinais) {
+        try {
+          achados.push(...(await rodar()));
+        } catch (e: unknown) {
+          this.log.error(`o sinal "${nome}" falhou e foi ignorado nesta varredura: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
       const saiu: Achado[] = [];
       for (const a of achados) if (await this.emitir(a, agora)) saiu.push(a);
       if (saiu.length > 0) this.log.warn(`${saiu.length} alerta(s) de segurança`);
@@ -373,11 +390,14 @@ export class VigilanciaService implements OnApplicationBootstrap, OnModuleDestro
    */
   private async codigosErradosDemais(desde: Date): Promise<Achado[]> {
     const linhas = await this.banco.comPlataforma('contar códigos errados', (tx) =>
-      tx.$queryRaw<{ autor_id: string; quantas: bigint }[]>`
-        SELECT autor_id, COUNT(*) AS quantas
+      // `actor_id`, e não `autor_id`: a coluna no banco está em inglês, como as
+      // outras desta tabela. Escrever o nome do campo do Prisma aqui custou uma
+      // varredura inteira (ver o comentário de `varrer`).
+      tx.$queryRaw<{ actor_id: string; quantas: bigint }[]>`
+        SELECT actor_id, COUNT(*) AS quantas
         FROM audit_logs
-        WHERE acao = 'CODIGO_DE_CONDOMINIO_ERRADO' AND criado_em >= ${desde} AND autor_id IS NOT NULL
-        GROUP BY autor_id
+        WHERE acao = 'CODIGO_DE_CONDOMINIO_ERRADO' AND criado_em >= ${desde} AND actor_id IS NOT NULL
+        GROUP BY actor_id
         HAVING COUNT(*) >= ${LIMIARES.codigosErrados}`,
     );
     return linhas.map((l) => ({
@@ -385,7 +405,7 @@ export class VigilanciaService implements OnApplicationBootstrap, OnModuleDestro
       // Da plataforma: não se sabe de qual condomínio a pessoa está atrás, e é
       // exatamente isso que torna o sinal interessante.
       condominioId: null,
-      assunto: `codigos-errados:${l.autor_id}`,
+      assunto: `codigos-errados:${l.actor_id}`,
       titulo: 'Alguém procurando condomínios pelo código',
       corpo: `Uma conta errou o código de condomínio ${Number(l.quantas)} vezes na última hora. Pode ser alguém tentando descobrir quais condomínios existem no sistema.`,
     }));
