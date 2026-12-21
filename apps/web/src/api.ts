@@ -392,6 +392,11 @@ export const api = {
     pedir<string>(`condominios/${c}/acessos.csv${q(f)}`, { texto: true }),
   auditoria: (c: string) => pedir<Registro[]>(`condominios/${c}/auditoria`),
   configuracao: (c: string) => pedir<Record<string, unknown>>(`condominios/${c}/configuracao`),
+  /** A configuração é alterada pela PLATAFORMA, com a origem do pedido. */
+  configuracaoDaPlataforma: (c: string) =>
+    pedir<{ nome: string; configuracao: Record<string, unknown> }>(`plataforma/condominios/${c}/configuracao`),
+  salvarConfiguracaoDaPlataforma: (c: string, configuracao: Record<string, unknown>, pedidoPor: string) =>
+    pedir<unknown>(`plataforma/condominios/${c}/configuracao`, { metodo: 'PUT', corpo: { configuracao, pedidoPor } }),
   salvarConfiguracao: (c: string, corpo: Record<string, unknown>) =>
     pedir<Record<string, unknown>>(`condominios/${c}/configuracao`, { metodo: 'PUT', corpo }),
   /** Só leitura para a gestão: quem cadastra portão é a plataforma. */

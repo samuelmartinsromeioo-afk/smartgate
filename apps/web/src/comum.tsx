@@ -49,6 +49,7 @@ export function Campo({
   tipo = 'text',
   dica,
   obrigatorio,
+  desabilitado,
 }: {
   rotulo: string;
   valor: string;
@@ -56,6 +57,8 @@ export function Campo({
   tipo?: string | undefined;
   dica?: string | undefined;
   obrigatorio?: boolean | undefined;
+  /** Campo de consulta: mostra o valor e não deixa mexer. */
+  desabilitado?: boolean | undefined;
 }) {
   const id = useId();
   return (
@@ -64,7 +67,14 @@ export function Campo({
         {rotulo}
         {obrigatorio === true ? ' *' : ''}
       </label>
-      <input id={id} type={tipo} value={valor} onChange={(e) => aoMudar(e.target.value)} aria-describedby={dica != null ? `${id}-d` : undefined} />
+      <input
+        id={id}
+        type={tipo}
+        value={valor}
+        onChange={(e) => aoMudar(e.target.value)}
+        disabled={desabilitado === true}
+        aria-describedby={dica != null ? `${id}-d` : undefined}
+      />
       {dica != null ? (
         <small id={`${id}-d`} className="fraco">
           {dica}
@@ -80,18 +90,27 @@ export function Escolha({
   opcoes,
   aoMudar,
   dica,
+  desabilitado,
 }: {
   rotulo: string;
   valor: string;
   opcoes: readonly { readonly valor: string; readonly texto: string }[];
   aoMudar: (v: string) => void;
   dica?: string | undefined;
+  /** Campo de consulta: mostra o valor e não deixa mexer. */
+  desabilitado?: boolean | undefined;
 }) {
   const id = useId();
   return (
     <div className="campo">
       <label htmlFor={id}>{rotulo}</label>
-      <select id={id} value={valor} onChange={(e) => aoMudar(e.target.value)} aria-describedby={dica != null && dica !== '' ? `${id}-d` : undefined}>
+      <select
+        id={id}
+        value={valor}
+        onChange={(e) => aoMudar(e.target.value)}
+        disabled={desabilitado === true}
+        aria-describedby={dica != null && dica !== '' ? `${id}-d` : undefined}
+      >
         {opcoes.map((o) => (
           <option key={o.valor} value={o.valor}>
             {o.texto}

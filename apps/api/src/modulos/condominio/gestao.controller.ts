@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Req } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
 
@@ -6,7 +6,7 @@ import { auditar } from '../../nucleo/banco/auditoria.js';
 import { UsuarioAtual, type UsuarioAutenticado } from '../../nucleo/http/guardas.js';
 import { validar } from '../../nucleo/http/validar.js';
 import { CondominioService } from './condominio.service.js';
-import { configuracaoDoCondominioSchema, lerConfiguracao } from './configuracao.js';
+import { lerConfiguracao } from './configuracao.js';
 import { lerLimite } from './limite-de-veiculos.js';
 import { exigirGestao, exigirGestaoOuPortaria, unidadesVisiveis } from './perfil.js';
 
@@ -18,13 +18,14 @@ const unidadeSchema = z.object({
 const alterarUnidadeSchema = z.object({
   situacao: z.enum(['ATIVA', 'INATIVA']).optional(),
   observacoes: z.string().trim().max(500).nullable().optional(),
-  /**
-   * Exceção ao limite de carros do condomínio, para o apartamento com duas
-   * vagas. `null` volta a seguir o limite do condomínio. O mínimo é 1: zero
-   * seria "nenhum carro", e desativar a unidade é o jeito de dizer isso.
-   */
-  limiteDeVeiculos: z.number().int().min(1).max(20).nullable().optional(),
 });
+
+/*
+ * A exceção de limite de carros de uma unidade (`limiteDeVeiculos`) saiu daqui
+ * junto com a configuração, em 21/12/2026, e pelo mesmo motivo: dar cinco vagas
+ * ao apartamento de um amigo é exatamente o excesso de poder que a mudança
+ * fecha. Agora é `PATCH /plataforma/condominios/:id/unidades/:unidadeId`.
+ */
 const Id = new ParseUUIDPipe();
 
 /**
@@ -150,7 +151,6 @@ export class GestaoController {
         data: {
           ...(d.situacao ? { situacao: d.situacao } : {}),
           ...(d.observacoes !== undefined ? { observacoes: d.observacoes } : {}),
-          ...(d.limiteDeVeiculos !== undefined ? { limiteDeVeiculos: d.limiteDeVeiculos } : {}),
         },
       });
       if (d.situacao && d.situacao !== antes.situacao) await versaoNova();
@@ -250,18 +250,23 @@ export class GestaoController {
   }
 
   /** Altera só os campos enviados; o resultado inteiro precisa ser válido. */
-  @Put('configuracao')
-  alterarConfiguracao(@Param('condominioId', Id) cid: string, @Body() corpo: unknown, @UsuarioAtual() u: UsuarioAutenticado, @Req() req: Request) {
-    const parcial = validar(configuracaoDoCondominioSchema.partial(), corpo);
-    return this.cond.alterarCadastros(cid, u, async (tx, p, versaoNova) => {
-      exigirGestao(p);
-      const c = await tx.condominio.findUniqueOrThrow({ where: { id: cid }, select: { configuracao: true } });
-      const antes = lerConfiguracao(c.configuracao);
-      const depois = validar(configuracaoDoCondominioSchema, { ...antes, ...parcial });
-      await tx.condominio.update({ where: { id: cid }, data: { configuracao: depois } });
-      await versaoNova();
-      await auditar(tx, { acao: 'CONFIGURACAO_ALTERADA', condominioId: cid, autorId: u.id, entidade: 'condominio', entidadeId: cid, antes, depois, ip: req.ip ?? null });
-      return depois;
-    });
-  }
+  /*
+   * A configuração é SÓ LEITURA para a gestão do condomínio.
+   *
+   * Quem altera é a plataforma (`PUT /plataforma/condominios/:id/configuracao`),
+   * por pedido formal do condomínio. Decisão do produto de 21/12/2026, e o
+   * motivo não é burocracia: a configuração decide **com que confiança o portão
+   * abre sozinho**, se visitante entra, se carro de morador precisa de
+   * aprovação e se morador entra sem passar por ninguém.
+   *
+   * Nas mãos do síndico, isso é poder de abrir o portão para quem ele quiser
+   * sem deixar de parecer regra do condomínio. Um síndico que baixe o limite de
+   * confiança para 0,5 faz o portão abrir para placa parecida — e o registro
+   * dirá "configuração alterada pelo síndico", que é exatamente o que ninguém
+   * consegue contestar numa assembleia.
+   *
+   * Então a mudança passa pela plataforma, que registra quem pediu. O síndico
+   * continua VENDO tudo: ele precisa saber as regras para operar, e para poder
+   * pedir a mudança com clareza.
+   */
 }

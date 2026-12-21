@@ -117,6 +117,8 @@ os dois papéis.
 | Renomear ou desligar um portão | Condomínio → Portões do contrato | `PATCH /plataforma/condominios/:id/portoes/:portaoId` |
 | Suspender ou desativar um condomínio | Plataforma → Condomínios | `PATCH /plataforma/condominios/:id` |
 | Auditoria da plataforma | Plataforma → Auditoria | `GET /plataforma/auditoria` |
+| **Alterar as regras de um condomínio**, com a origem do pedido | Condomínio → Regras deste condomínio | `PUT /plataforma/condominios/:id/configuracao` |
+| Dar vaga extra a uma unidade | Condomínio → Regras | `PATCH /plataforma/condominios/:id/unidades/:unidadeId` |
 | Rodar manutenção à mão (retenção, avisos, push, vigilância) | — | `POST /plataforma/manutencao/...` |
 
 A "visão geral" é a tela de saber se algum condomínio ficou **mudo**: ela mostra,
@@ -179,11 +181,22 @@ em seguida — é assim que uma decisão na nuvem vira comportamento no portão.
 | **Veículos** | Aprovar o que o morador pediu, bloquear, desbloquear, desativar, reativar, **transferir de unidade**, alterar | `POST /condominios/:id/veiculos/:v/...` |
 | **Portões** | **Só ver** a lista: nome, sentido e se a central abre sozinha pelo laço. Quem cadastra é a plataforma (§3) | `GET /condominios/:id/portoes` |
 | **Portaria** | Ver quem pode entrar na tela da guarita e **definir a senha** de cada um | `PUT /condominios/:id/portaria/usuarios/:u/senha` |
-| **Configuração** | A política do condomínio (abaixo) | `PUT /condominios/:id/configuracao` |
+| **Configuração** | **Só consultar.** Mudança se pede à plataforma, por escrito | `GET /condominios/:id/configuracao` |
 | **Histórico** | Todas as passagens, de todas as unidades, e exportar CSV | `GET /condominios/:id/acessos[.csv]` |
 | **Auditoria** | Tudo que foi feito no condomínio, por quem | `GET /condominios/:id/auditoria` |
 | **Equipamentos** | Estado dos portões, câmeras e servidores locais | `GET /condominios/:id/equipamentos` |
 | **Emergência** | Acionar e encerrar o modo de emergência | `POST /condominios/:id/emergencias` |
+
+> **Por que o síndico não altera a configuração** (21/12/2026): ela decide com
+> que confiança o portão abre sozinho, se visitante entra, se carro de morador
+> precisa de aprovação e se morador entra sem passar por ninguém. Nas mãos de
+> quem é eleito pelo condomínio e responde a ele, isso é poder de abrir o portão
+> para quem quiser sem deixar de parecer regra do prédio.
+>
+> O condomínio pede a mudança por escrito; a plataforma altera e registra **quem
+> pediu**; o síndico recebe um aviso de prioridade alta. Protege o condomínio de
+> fraude — e protege o síndico de pressão para afrouxar a regra, porque ele
+> passa a poder dizer "não é comigo".
 
 ### A configuração, que é onde mora a política
 

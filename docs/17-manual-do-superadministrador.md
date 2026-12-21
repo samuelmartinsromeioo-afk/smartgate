@@ -30,6 +30,39 @@ servidor local está conectado, última sincronização, versão do pacote aplic
 
 ---
 
+## Alterar as regras de um condomínio
+
+Desde 21/12/2026 **a configuração é sua, não do síndico**. Ele consulta; você
+altera, a pedido formal do condomínio.
+
+Em **Condomínios**, escolha o condomínio e vá a **Regras deste condomínio**.
+Mude o que foi pedido e preencha **"Quem pediu esta mudança"** — o campo é
+obrigatório e vai inteiro para a auditoria.
+
+Escreva algo que sirva numa assembleia: *"e-mail da síndica Marta em
+20/12/2026"*, *"ata da assembleia de 15/12"*. Não escreva "solicitado" nem
+"ajuste": daqui a um ano, isso não diz nada a ninguém.
+
+O que acontece ao salvar:
+
+1. a configuração vai para o servidor da guarita no próximo pacote, assinada;
+2. **o síndico recebe um aviso de prioridade alta** dizendo que as regras
+   mudaram e a pedido de quem;
+3. a auditoria guarda o antes, o depois e a origem.
+
+> **Por que isto saiu das mãos do síndico.** A configuração decide com que
+> confiança o portão abre sozinho, se visitante entra e se carro de morador
+> precisa de aprovação. Um síndico que baixe o limite de confiança faz o portão
+> abrir para placa parecida, e o registro diria apenas "configuração alterada
+> pelo síndico" — exatamente o que ninguém consegue contestar. Passando por
+> você, existe um pedido, um registro e um aviso.
+>
+> O mesmo vale para dar **vaga extra a uma unidade**: também é sua, pelo mesmo
+> motivo.
+
+Guarde o e-mail do pedido. O `pedidoPor` aponta para ele; o e-mail é a prova.
+
+
 ## 2. Abrir um condomínio novo
 
 1. **Plataforma → Condomínios → Novo.** Nome, CNPJ (opcional) e fuso.

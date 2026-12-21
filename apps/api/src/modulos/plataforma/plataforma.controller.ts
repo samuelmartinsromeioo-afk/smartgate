@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import { Body, ConflictException, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
 
@@ -14,6 +14,8 @@ import { VigilanciaService } from '../vigilancia/vigilancia.service.js';
 import { AvisosService } from '../condominio/avisos.service.js';
 import { RetencaoService } from '../condominio/retencao.service.js';
 import { SyncHub } from '../sync/sync.hub.js';
+import { configuracaoDoCondominioSchema, lerConfiguracao } from '../condominio/configuracao.js';
+import { notificar } from '../condominio/notificacoes.js';
 
 const condominioSchema = z.object({
   nome: z.string().trim().min(2).max(120),
@@ -29,6 +31,26 @@ const portaoSchema = z.object({
    * NÃO comanda: ele só registra a passagem (Fase 5).
    */
   abrePeloLaco: z.boolean().default(false),
+});
+const configuracaoSchema = z.object({
+  /** O que muda, parcial: só os campos informados. */
+  configuracao: configuracaoDoCondominioSchema.partial(),
+  /**
+   * Quem pediu a mudança, e com que referência.
+   *
+   * **Obrigatório.** A configuração decide quando o portão abre, e mudança sem
+   * origem rastreável é o buraco que tirar o poder do síndico tentou fechar: se
+   * a plataforma pudesse alterar sem dizer a mando de quem, o poder só teria
+   * mudado de mãos.
+   *
+   * Vai inteiro para a auditoria, e é o que se mostra numa assembleia.
+   */
+  pedidoPor: z.string().trim().min(5).max(300),
+});
+const limiteDaUnidadeSchema = z.object({
+  /** `null` volta a seguir o limite do condomínio. */
+  limiteDeVeiculos: z.number().int().min(1).max(20).nullable(),
+  pedidoPor: z.string().trim().min(5).max(300),
 });
 const alterarPortaoSchema = z.object({
   nome: z.string().trim().min(2).max(60).optional(),
@@ -313,6 +335,123 @@ export class PlataformaController {
     });
     this.hub.avisarMudanca(condominioId);
     return g;
+  }
+
+  /** A configuração como está, para a plataforma conferir antes de mudar. */
+  @Get('condominios/:id/configuracao')
+  lerConfiguracaoDoCondominio(@Param('id', ParseUUIDPipe) condominioId: string) {
+    return this.banco.comPlataforma('ler a configuração de um condomínio', async (tx) => {
+      const c = await tx.condominio.findUnique({ where: { id: condominioId }, select: { configuracao: true, nome: true } });
+      if (c == null) throw new NotFoundException({ codigo: 'NAO_ENCONTRADO', mensagem: 'Condomínio não encontrado.' });
+      return { nome: c.nome, configuracao: lerConfiguracao(c.configuracao) };
+    });
+  }
+
+  /**
+   * Altera a configuração de um condomínio.
+   *
+   * Isto saiu das mãos do síndico em 21/12/2026. A configuração decide com que
+   * confiança o portão abre sozinho, se visitante entra, se carro de morador
+   * precisa de aprovação e se morador entra sem passar por ninguém — poder
+   * demais para quem é eleito pelo próprio condomínio e responde a ele.
+   *
+   * `pedidoPor` é obrigatório: sem a origem do pedido, o poder apenas teria
+   * mudado de mãos. A auditoria guarda o antes, o depois e quem pediu.
+   */
+  @Put('condominios/:id/configuracao')
+  async alterarConfiguracaoDoCondominio(
+    @Param('id', ParseUUIDPipe) condominioId: string,
+    @Body() corpo: unknown,
+    @UsuarioAtual() u: UsuarioAutenticado,
+    @Req() req: Request,
+  ) {
+    const d = validar(configuracaoSchema, corpo);
+    const depois = await this.banco.comPlataforma('alterar a configuração de um condomínio', async (tx) => {
+      const c = await tx.condominio.findUnique({ where: { id: condominioId }, select: { configuracao: true } });
+      if (c == null) throw new NotFoundException({ codigo: 'NAO_ENCONTRADO', mensagem: 'Condomínio não encontrado.' });
+
+      const antes = lerConfiguracao(c.configuracao);
+      const nova = validar(configuracaoDoCondominioSchema, { ...antes, ...d.configuracao });
+      await tx.condominio.update({
+        where: { id: condominioId },
+        // Configuração vai no pacote do servidor local: a versão sobe junto,
+        // senão a regra nova fica só na nuvem e o portão segue com a antiga.
+        data: { configuracao: nova, versaoDosCadastros: { increment: 1 } },
+      });
+      await auditar(tx, {
+        acao: 'CONFIGURACAO_ALTERADA_PELA_PLATAFORMA',
+        condominioId,
+        autorId: u.id,
+        entidade: 'condominio',
+        entidadeId: condominioId,
+        antes,
+        depois: { ...nova, pedidoPor: d.pedidoPor },
+        ip: req.ip ?? null,
+      });
+      return nova;
+    });
+
+    // A gestão é avisada do que mudou nas regras do prédio dela. Mudança
+    // silenciosa na regra do portão é como o síndico descobre tarde demais.
+    await this.banco.comCondominio(condominioId, (tx) =>
+      notificar(tx, {
+        condominioId,
+        papeis: ['SINDICO', 'ADMIN_CONDOMINIO'],
+        tipo: 'CONFIGURACAO_ALTERADA',
+        prioridade: 'ALTA',
+        titulo: 'As regras do condomínio foram alteradas',
+        corpo: `A administração do sistema alterou a configuração a pedido de: ${d.pedidoPor}. Confira em Configuração.`,
+        dados: { pedidoPor: d.pedidoPor },
+      }),
+    );
+
+    this.hub.avisarMudanca(condominioId);
+    return depois;
+  }
+
+  /**
+   * A exceção de limite de carros de uma unidade.
+   *
+   * Mesmo motivo da configuração: dar vagas a mais a um apartamento é decisão
+   * que muda a regra, e regra não se muda de dentro. `null` volta a seguir o
+   * limite do condomínio.
+   */
+  @Patch('condominios/:id/unidades/:unidadeId')
+  async alterarUnidadeDaPlataforma(
+    @Param('id', ParseUUIDPipe) condominioId: string,
+    @Param('unidadeId', ParseUUIDPipe) unidadeId: string,
+    @Body() corpo: unknown,
+    @UsuarioAtual() u: UsuarioAutenticado,
+    @Req() req: Request,
+  ) {
+    const d = validar(limiteDaUnidadeSchema, corpo);
+    const unidade = await this.banco.comPlataforma('alterar o limite de carros de uma unidade', async (tx) => {
+      const antes = await tx.unidade.findFirst({
+        where: { id: unidadeId, condominioId },
+        select: { id: true, bloco: true, numero: true, limiteDeVeiculos: true },
+      });
+      if (antes == null) throw new NotFoundException({ codigo: 'NAO_ENCONTRADO', mensagem: 'Unidade não encontrada.' });
+
+      const depois = await tx.unidade.update({
+        where: { id: unidadeId },
+        data: { limiteDeVeiculos: d.limiteDeVeiculos },
+        select: { id: true, bloco: true, numero: true, limiteDeVeiculos: true },
+      });
+      await tx.condominio.update({ where: { id: condominioId }, data: { versaoDosCadastros: { increment: 1 } } });
+      await auditar(tx, {
+        acao: 'LIMITE_DA_UNIDADE_ALTERADO',
+        condominioId,
+        autorId: u.id,
+        entidade: 'unidade',
+        entidadeId: unidadeId,
+        antes: { limiteDeVeiculos: antes.limiteDeVeiculos },
+        depois: { limiteDeVeiculos: depois.limiteDeVeiculos, pedidoPor: d.pedidoPor },
+        ip: req.ip ?? null,
+      });
+      return depois;
+    });
+    this.hub.avisarMudanca(condominioId);
+    return unidade;
   }
 
   /**

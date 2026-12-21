@@ -48,9 +48,26 @@ async function antesDeCriarConta(): Promise<void> {
   contasCriadas = 1;
 }
 
-/** Cria conta respeitando o limite, e devolve a resposta. */
+/**
+ * Cria conta respeitando o limite, e devolve a resposta.
+ *
+ * Se mesmo assim vier 429, espera a janela e tenta UMA vez. Acontece quando a
+ * suíte roda duas vezes seguidas: a janela da execução anterior ainda está
+ * valendo, e a contagem daqui começa do zero sem saber disso.
+ *
+ * O jeito errado de resolver seria afrouxar o limite da API — que é a porta da
+ * frente do sistema, e existe exatamente para impedir criação de conta em
+ * massa.
+ */
 async function criarConta(corpo: Record<string, unknown>) {
   await antesDeCriarConta();
+  const r = await http('POST', '/auth/criar-conta', corpo);
+  if (r.corpo?.codigo !== 'MUITAS_TENTATIVAS') return r;
+
+  console.log('  (429 na criação de conta: esperando a janela da execução anterior virar)');
+  await new Promise((p) => setTimeout(p, 61_000));
+  janelaComecouEm = Date.now();
+  contasCriadas = 1;
   return http('POST', '/auth/criar-conta', corpo);
 }
 
@@ -76,6 +93,10 @@ async function codigoDoEmail(endereco: string): Promise<string | null> {
 
 async function main(): Promise<void> {
   const token = await superadminDeTeste();
+
+  /** Muda a configuração pela plataforma, que é quem pode desde 21/12/2026. */
+  const configurar = (condominioId: string, configuracao: Record<string, unknown>) =>
+    http('PUT', `/plataforma/condominios/${condominioId}/configuracao`, { configuracao, pedidoPor: 'e2e: pedido de teste' }, token);
 
   // --- cenário: dois condomínios, para provar o isolamento -------------------
   const condA = (await http('POST', '/plataforma/condominios', { nome: `Autocadastro A ${randomUUID().slice(0, 8)}` }, token)).corpo;
@@ -146,12 +167,21 @@ async function main(): Promise<void> {
   const gerado = await http('POST', `/condominios/${condA.id}/codigo-de-entrada`, { diasDeValidade: 30 }, tokenA);
   confere('o convite traz o link pronto para mandar', typeof gerado.corpo.link === 'string' && gerado.corpo.link.includes('/entrar/'), gerado.corpo);
   confere('e a mensagem pronta para colar no grupo', typeof gerado.corpo.mensagemParaCompartilhar === 'string', gerado.corpo);
-  // O link é para MANDAR a outras pessoas: apontando para localhost, ele morre
-  // no celular de todo mundo. O sistema tem de dizer isso, não entregar calado.
+  // O link é para MANDAR a outras pessoas: em localhost ele morre no celular de
+  // todo mundo, e em http ele vai sem segurança. O sistema tem de DIZER isso,
+  // não entregar calado.
+  //
+  // O teste não fixa qual dos dois avisos sai: isso depende de
+  // ENDERECO_DO_PAINEL, que muda entre máquinas, e fixar o texto fazia a suíte
+  // falhar só porque alguém configurou o endereço certo.
+  const aviso = gerado.corpo.avisoSobreOLink as string | null;
+  const emProducao = /^https:\/\//.test(String(gerado.corpo.link)) && !/localhost|127\.0\.0\.1/.test(String(gerado.corpo.link));
   confere(
-    'com ENDERECO_DO_PAINEL em localhost, avisa que o link não serve para mandar',
-    typeof gerado.corpo.avisoSobreOLink === 'string' && gerado.corpo.avisoSobreOLink.includes('só funciona neste computador'),
-    gerado.corpo.avisoSobreOLink,
+    emProducao
+      ? 'com endereço público e HTTPS, não há aviso sobre o link'
+      : 'sem endereço público ou sem HTTPS, o sistema avisa antes de o síndico mandar',
+    emProducao ? aviso === null : typeof aviso === 'string' && aviso.includes('quem instalou precisa'),
+    { link: gerado.corpo.link, aviso },
   );
   confere('o síndico gera o código', gerado.status === 201 && typeof gerado.corpo.codigo === 'string', gerado.corpo);
   const codigoDoCondominio = gerado.corpo.codigo as string;
@@ -192,7 +222,8 @@ async function main(): Promise<void> {
 
   // O condomínio A fica no modo SÍNDICO para o resto da suíte exercitar a fila;
   // a entrada automática, que é o padrão, é testada no §12 com o condomínio B.
-  await http('PUT', `/condominios/${condA.id}/configuracao`, { aprovacaoDeMorador: 'SINDICO' }, tokenA);
+  // A configuração agora é da plataforma (21/12/2026): o síndico não altera.
+  await configurar(condA.id, { aprovacaoDeMorador: 'SINDICO' });
 
   const pedido = await http('POST', `/condominios/${condA.id}/pedidos`, { unidadeId: unidadeA.id, tipo: 'TITULAR' }, tokenMorador);
   confere('no modo SÍNDICO, o pedido fica PENDENTE', pedido.status === 201 && pedido.corpo.situacao === 'PENDENTE', pedido.corpo);
@@ -290,7 +321,7 @@ async function main(): Promise<void> {
   confere('sem limite configurado, o padrão é sem limite', semLimite.corpo.veiculosPorUnidade === null, semLimite.corpo);
   confere('e a unidade diz "cabem: null"', semLimite.corpo.unidades[0]?.cabem === null, semLimite.corpo.unidades);
 
-  await http('PUT', `/condominios/${condA.id}/configuracao`, { veiculosPorUnidade: 1 }, tokenA);
+  await configurar(condA.id, { veiculosPorUnidade: 1 });
 
   const primeiro = await http('POST', `/condominios/${condA.id}/veiculos`, { unidadeId: unidadeA.id, placa: 'LIM1A11', cor: 'prata' }, tokenAprovado);
   confere('o primeiro carro entra', primeiro.status === 201, primeiro.corpo);
@@ -306,7 +337,7 @@ async function main(): Promise<void> {
   confere('o carro pendente conta para o limite', posso.corpo.unidades[0]?.usados >= 1, posso.corpo.unidades);
 
   // Dois ao mesmo tempo: a trava por unidade é o que impede os dois passarem.
-  await http('PUT', `/condominios/${condA.id}/configuracao`, { veiculosPorUnidade: 2 }, tokenA);
+  await configurar(condA.id, { veiculosPorUnidade: 2 });
   const [a, b] = await Promise.all([
     http('POST', `/condominios/${condA.id}/veiculos`, { unidadeId: unidadeA.id, placa: 'PAR1C33', cor: 'azul' }, tokenAprovado),
     http('POST', `/condominios/${condA.id}/veiculos`, { unidadeId: unidadeA.id, placa: 'PAR2D44', cor: 'verde' }, tokenAprovado),
@@ -315,7 +346,8 @@ async function main(): Promise<void> {
   confere('dois pedidos ao mesmo tempo não passam do limite', passaram === 1, { a: a.status, b: b.status, corpoA: a.corpo, corpoB: b.corpo });
 
   // Exceção da unidade: substitui o limite do condomínio.
-  await http('PATCH', `/condominios/${condA.id}/unidades/${unidadeA.id}`, { limiteDeVeiculos: 5 }, tokenA);
+  // Exceção de unidade também é da plataforma, pelo mesmo motivo.
+  await http('PATCH', `/plataforma/condominios/${condA.id}/unidades/${unidadeA.id}`, { limiteDeVeiculos: 5, pedidoPor: 'e2e: exceção de teste' }, token);
   const comExcecao = await http('GET', `/condominios/${condA.id}/posso`, undefined, tokenAprovado);
   confere('a exceção da unidade vale sobre o limite do condomínio', comExcecao.corpo.unidades[0]?.limite === 5, comExcecao.corpo.unidades);
   confere('e a origem do limite é dita', comExcecao.corpo.unidades[0]?.origem === 'EXCECAO_DA_UNIDADE', comExcecao.corpo.unidades);
@@ -327,7 +359,7 @@ async function main(): Promise<void> {
   // --- 10. Visitante quando o condomínio não permite -------------------------
   secao('10. Visitante desligado pelo condomínio');
 
-  await http('PUT', `/condominios/${condA.id}/configuracao`, { visitantesPermitidos: false }, tokenA);
+  await configurar(condA.id, { visitantesPermitidos: false });
   const possoSem = await http('GET', `/condominios/${condA.id}/posso`, undefined, tokenAprovado);
   confere('o app sabe que visitante está desligado', possoSem.corpo.visitantesPermitidos === false, possoSem.corpo);
 
@@ -422,6 +454,44 @@ async function main(): Promise<void> {
   confere(
     'link sem prazo volta a valer (é escolha explícita de quem gerou)',
     (await http('POST', '/condominios/por-codigo', { codigo: semPrazo.corpo.codigo }, tokenTerceiro)).status === 201,
+  );
+
+  // --- 14. Quem muda as regras do condomínio --------------------------------
+  secao('14. As regras são da plataforma, não do síndico');
+
+  const tentativaDoSindico = await http('PUT', `/condominios/${condA.id}/configuracao`, { visitantesPermitidos: true }, tokenA);
+  confere('o síndico NÃO altera a configuração', tentativaDoSindico.status === 404, {
+    status: tentativaDoSindico.status,
+    corpo: tentativaDoSindico.corpo,
+  });
+
+  const leitura = await http('GET', `/condominios/${condA.id}/configuracao`, undefined, tokenA);
+  confere('mas continua VENDO as regras, para poder operar e pedir mudança', leitura.status === 200, leitura.corpo);
+
+  const semOrigem = await http('PUT', `/plataforma/condominios/${condA.id}/configuracao`, { configuracao: { visitantesPermitidos: true } }, token);
+  confere('a plataforma não altera sem dizer quem pediu', semOrigem.status === 400, semOrigem.corpo);
+
+  const comOrigem = await configurar(condA.id, { visitantesPermitidos: true });
+  confere('com a origem do pedido, altera', comOrigem.status === 200 && comOrigem.corpo.visitantesPermitidos === true, comOrigem.corpo);
+
+  const avisoDaMudanca = await http('GET', '/eu/notificacoes', undefined, tokenA);
+  confere(
+    'o síndico é AVISADO de que as regras mudaram',
+    avisoDaMudanca.corpo.some((a: { tipo: string }) => a.tipo === 'CONFIGURACAO_ALTERADA'),
+    avisoDaMudanca.corpo,
+  );
+
+  const auditoriaDaPlataforma = await http('GET', '/plataforma/auditoria', undefined, token);
+  const registro = (auditoriaDaPlataforma.corpo as { acao: string; depois?: { pedidoPor?: string } }[]).find(
+    (r) => r.acao === 'CONFIGURACAO_ALTERADA_PELA_PLATAFORMA',
+  );
+  confere('a auditoria guarda quem pediu', registro?.depois?.pedidoPor === 'e2e: pedido de teste', registro);
+
+  const sindicoNaUnidade = await http('PATCH', `/condominios/${condA.id}/unidades/${unidadeA.id}`, { limiteDeVeiculos: 9 }, tokenA);
+  confere(
+    'o síndico não dá vaga extra a uma unidade (seria o mesmo excesso de poder)',
+    sindicoNaUnidade.status !== 200 || (await http('GET', `/condominios/${condA.id}/posso`, undefined, tokenAprovado)).corpo.unidades[0]?.limite !== 9,
+    sindicoNaUnidade.corpo,
   );
 
   await nuvem.$disconnect();

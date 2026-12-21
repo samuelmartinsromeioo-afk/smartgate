@@ -1098,9 +1098,40 @@ const CAMPOS_DA_CONFIGURACAO: readonly {
   { chave: 'saidaLivre', rotulo: 'Saída livre', tipo: 'sim-nao', ajuda: 'A saída abre pelo laço e o sistema só registra.' },
 ];
 
-export function Configuracao({ condominioId }: { condominioId: string }) {
-  const { dados, erro, recarregar } = useDados<Record<string, unknown>>(useCallback(() => api.configuracao(condominioId), [condominioId]));
+/**
+ * A configuração do condomínio.
+ *
+ * **Só leitura para a gestão.** Quem altera é a administração do sistema, por
+ * pedido formal — decisão de 21/12/2026. O motivo está escrito na própria tela,
+ * porque o síndico vai querer saber por que não consegue mexer: a configuração
+ * decide com que confiança o portão abre sozinho, se visitante entra e se carro
+ * de morador precisa de aprovação. Nas mãos de quem é eleito pelo condomínio e
+ * responde a ele, isso é poder de abrir o portão para quem quiser sem deixar de
+ * parecer regra.
+ *
+ * `editavel` é usado só pelo painel da plataforma, que reaproveita esta mesma
+ * tela — assim a lista de campos e as explicações não existem em dois lugares.
+ */
+export function Configuracao({
+  condominioId,
+  editavel = false,
+  lerDaPlataforma = false,
+}: {
+  condominioId: string;
+  editavel?: boolean;
+  lerDaPlataforma?: boolean;
+}) {
+  const { dados, erro, recarregar } = useDados<Record<string, unknown>>(
+    useCallback(
+      () =>
+        lerDaPlataforma
+          ? api.configuracaoDaPlataforma(condominioId).then((r) => r.configuracao)
+          : api.configuracao(condominioId),
+      [condominioId, lerDaPlataforma],
+    ),
+  );
   const [mudancas, setMudancas] = useState<Record<string, unknown>>({});
+  const [pedidoPor, setPedidoPor] = useState('');
   const [aviso, setAviso] = useState<{ texto: string; gravidade: Gravidade } | null>(null);
 
   const valor = (chave: string): unknown => (chave in mudancas ? mudancas[chave] : dados?.[chave]);
@@ -1109,10 +1140,23 @@ export function Configuracao({ condominioId }: { condominioId: string }) {
     <>
       <Aviso texto={erro} gravidade="GRAVE" />
       <Cartao titulo="Como este condomínio decide">
-        <p className="fraco">
-          Mudança aqui vai para o servidor do condomínio no próximo pacote, assinada. Enquanto não chegar, vale a
-          configuração anterior.
-        </p>
+        {editavel ? (
+          <p className="fraco">
+            Mudança aqui vai para o servidor do condomínio no próximo pacote, assinada. Enquanto não chegar, vale a
+            configuração anterior. <strong>O síndico é avisado</strong> de que as regras mudaram, e a auditoria guarda
+            quem pediu.
+          </p>
+        ) : (
+          <Aviso
+            gravidade="INFORMACAO"
+            texto={
+              'Estas regras são só para consulta. Para mudar qualquer uma, peça à administração do sistema por ' +
+              'e-mail, dizendo o que deve mudar e por quê. A alteração fica registrada com a origem do pedido. ' +
+              'É assim de propósito: a configuração decide quando o portão abre sozinho, e essa decisão não fica ' +
+              'com quem o condomínio elege — protege o síndico também, de pressão para afrouxar a regra.'
+            }
+          />
+        )}
         {dados == null ? (
           <p className="fraco">Carregando…</p>
         ) : (
@@ -1126,6 +1170,7 @@ export function Configuracao({ condominioId }: { condominioId: string }) {
                   aoMudar={(v) => setMudancas({ ...mudancas, [c.chave]: v })}
                   opcoes={c.opcoes ?? []}
                   dica={c.ajuda}
+                  desabilitado={!editavel}
                 />
               ) : c.tipo === 'sim-nao' ? (
                 <Escolha
@@ -1138,6 +1183,7 @@ export function Configuracao({ condominioId }: { condominioId: string }) {
                     { valor: 'nao', texto: 'Não' },
                   ]}
                   dica={c.ajuda}
+                  desabilitado={!editavel}
                 />
               ) : (
                 <Campo
@@ -1147,28 +1193,46 @@ export function Configuracao({ condominioId }: { condominioId: string }) {
                   aoMudar={(v) => setMudancas({ ...mudancas, [c.chave]: Number(v) })}
                   tipo="number"
                   dica={c.ajuda}
+                  desabilitado={!editavel}
                 />
               ),
             )}
-            <div className="acoes">
-              <Botao
-                className="confirmar"
-                desabilitado={Object.keys(mudancas).length === 0}
-                aoClicar={async () => {
-                  try {
-                    await api.salvarConfiguracao(condominioId, mudancas);
-                    setMudancas({});
-                    setAviso({ texto: 'Configuração salva e enviada ao condomínio.', gravidade: 'OK' });
-                    recarregar();
-                  } catch (e: unknown) {
-                    setAviso({ texto: e instanceof Error ? e.message : 'Falha ao salvar.', gravidade: 'GRAVE' });
-                  }
-                }}
-              >
-                Salvar
-              </Botao>
-              {Object.keys(mudancas).length > 0 ? <Botao aoClicar={() => setMudancas({})}>Descartar mudanças</Botao> : null}
-            </div>
+            {editavel ? (
+              <>
+                {/*
+                  A origem do pedido é OBRIGATÓRIA, e a API recusa sem ela: se a
+                  plataforma pudesse alterar sem dizer a mando de quem, o poder
+                  teria só mudado de mãos.
+                */}
+                <Campo
+                  rotulo="Quem pediu esta mudança"
+                  valor={pedidoPor}
+                  aoMudar={setPedidoPor}
+                  dica="Por exemplo: e-mail da síndica Marta em 20/12/2026, ata da assembleia de 15/12."
+                  obrigatorio
+                />
+                <div className="acoes">
+                  <Botao
+                    className="confirmar"
+                    desabilitado={Object.keys(mudancas).length === 0 || pedidoPor.trim().length < 5}
+                    aoClicar={async () => {
+                      try {
+                        await api.salvarConfiguracaoDaPlataforma(condominioId, mudancas, pedidoPor.trim());
+                        setMudancas({});
+                        setPedidoPor('');
+                        setAviso({ texto: 'Configuração alterada. O síndico foi avisado e o condomínio recebe no próximo pacote.', gravidade: 'OK' });
+                        recarregar();
+                      } catch (e: unknown) {
+                        setAviso({ texto: e instanceof Error ? e.message : 'Falha ao salvar.', gravidade: 'GRAVE' });
+                      }
+                    }}
+                  >
+                    Salvar
+                  </Botao>
+                  {Object.keys(mudancas).length > 0 ? <Botao aoClicar={() => setMudancas({})}>Descartar mudanças</Botao> : null}
+                </div>
+              </>
+            ) : null}
             <Aviso texto={aviso?.texto ?? null} gravidade={aviso?.gravidade} />
           </>
         )}

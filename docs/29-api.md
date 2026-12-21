@@ -100,8 +100,7 @@ linha de outro.
 | GET | `/portoes` | gestão, portaria | Lista. **Só leitura**: portão é cadastrado pela plataforma (`/plataforma/condominios/:id/portoes`) |
 | GET | `/equipamentos` | gestão | O que o servidor local relatou |
 | GET | `/posso` | qualquer papel | **O que esta pessoa pode fazer**, com números prontos: visitante ligado, limite de carros da unidade, quantos já tem, quantos cabem. Existe para o aplicativo não oferecer botão que vai dar erro — é conveniência de tela, não autorização |
-| GET | `/configuracao` | gestão | As regras do condomínio |
-| PUT | `/configuracao` | gestão | Parcial. Sobe a versão do pacote |
+| GET | `/configuracao` | gestão | As regras do condomínio. **Só leitura**: quem altera é a plataforma |
 
 #### Pedidos de cadastro (autocadastro do morador)
 
@@ -217,6 +216,24 @@ verificador público de condomínios que o resto do sistema evita.
 | GET | `/plataforma/condominios/:id/portoes` | Lista os portões, com o id que vai no `portoes.json` |
 | POST | `/plataforma/condominios/:id/portoes` | `{nome, sentido, abrePeloLaco?}`. Cadastra um portão do contrato. Sobe a versão dos cadastros. Nome repetido no condomínio: **409** |
 | PATCH | `/plataforma/condominios/:id/portoes/:portaoId` | `{nome?, ativo?}`. Renomeia e liga/desliga. **Não apaga**: o histórico aponta para o portão |
+| GET | `/plataforma/condominios/:id/configuracao` | As regras como estão |
+| PUT | `/plataforma/condominios/:id/configuracao` | `{configuracao, pedidoPor}`. **`pedidoPor` é obrigatório.** Sobe a versão do pacote e avisa a gestão |
+| PATCH | `/plataforma/condominios/:id/unidades/:unidadeId` | `{limiteDeVeiculos, pedidoPor}`. A exceção de vagas de uma unidade |
+
+> **A configuração do condomínio é da plataforma, não do síndico** (21/12/2026).
+> Ela decide com que confiança o portão abre sozinho, se visitante entra, se
+> carro de morador precisa de aprovação e se morador entra sem passar por
+> ninguém. Nas mãos de quem o condomínio elege, isso é poder de abrir o portão
+> para quem quiser sem deixar de parecer regra — e o registro diria
+> "configuração alterada pelo síndico", que é o que ninguém contesta numa
+> assembleia.
+>
+> `pedidoPor` é obrigatório porque, sem a origem do pedido, o poder teria apenas
+> mudado de mãos. A gestão **é avisada** a cada mudança, com prioridade ALTA: a
+> alteração silenciosa é como o síndico descobre tarde demais.
+>
+> A exceção de vagas de uma unidade saiu junto, pelo mesmo motivo: dar cinco
+> vagas ao apartamento de um amigo é o mesmo excesso de poder.
 | GET | `/condominios/:id/codigo-de-entrada/qr.svg` | gestão | O QR do convite, **gerado aqui**. SVG, para imprimir sem borrar |
 | POST | `/plataforma/servidores-locais/:id/revogar` | A conexão cai **na hora** |
 | GET | `/plataforma/auditoria` | Auditoria da plataforma. Alertas aparecem como `ALERTA_*` |

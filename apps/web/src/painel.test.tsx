@@ -22,6 +22,9 @@ const api = {
   revogarSenhaDaPortaria: vi.fn(),
   configuracao: vi.fn(),
   salvarConfiguracao: vi.fn(),
+  configuracaoDaPlataforma: vi.fn(),
+  salvarConfiguracaoDaPlataforma: vi.fn(),
+  alterarPortao: vi.fn(),
   acessos: vi.fn(),
   acessosCsv: vi.fn(),
   visaoGeral: vi.fn(),
@@ -52,6 +55,10 @@ const clicar = async (botao: HTMLElement) => {
 
 beforeEach(() => {
   for (const f of Object.values(api)) f.mockReset();
+  // Escolher um condomínio em "Instalar e administrar" renderiza as regras
+  // dele, lidas da plataforma: sem um valor padrão, todo teste que escolhe um
+  // condomínio quebra ao chamar `.then` em `undefined`.
+  api.configuracaoDaPlataforma.mockResolvedValue({ nome: 'Alfa', configuracao: {} });
 });
 afterEach(cleanup);
 
@@ -154,20 +161,48 @@ describe('configuração', () => {
     saidaLivre: true,
   };
 
-  it('só manda o que mudou', async () => {
+  it('só manda o que mudou, e exige dizer quem pediu', async () => {
     api.configuracao.mockResolvedValue(atual);
-    api.salvarConfiguracao.mockResolvedValue(atual);
-    render(<Configuracao condominioId="c1" />);
+    api.configuracaoDaPlataforma.mockResolvedValue({ nome: 'Alfa', configuracao: atual });
+    api.salvarConfiguracaoDaPlataforma.mockResolvedValue(atual);
+    render(<Configuracao condominioId="c1" editavel />);
     const vagas = await screen.findByLabelText(/vagas de visitante/i);
     expect(desabilitado(screen.getByRole('button', { name: 'Salvar' }))).toBe(true);
+
     await digitar(vagas, '5');
+    // Mudou o valor, mas ainda sem a origem do pedido: continua travado. É o
+    // que impede a plataforma de alterar regra sem dizer a mando de quem — sem
+    // isso, o poder só teria mudado de mãos.
+    expect(desabilitado(screen.getByRole('button', { name: 'Salvar' }))).toBe(true);
+
+    await digitar(screen.getByLabelText(/quem pediu esta mudança/i), 'ata da assembleia de 15/12');
     await clicar(screen.getByRole('button', { name: 'Salvar' }));
-    await waitFor(() => expect(api.salvarConfiguracao).toHaveBeenCalledWith('c1', { vagasDeVisitante: 5 }));
+    await waitFor(() =>
+      expect(api.salvarConfiguracaoDaPlataforma).toHaveBeenCalledWith('c1', { vagasDeVisitante: 5 }, 'ata da assembleia de 15/12'),
+    );
+  });
+
+  /** A tela da gestão é de consulta: é o centro da mudança de 21/12/2026. */
+  it('para a gestão, não oferece salvar nem pede origem do pedido', async () => {
+    api.configuracao.mockResolvedValue(atual);
+    render(<Configuracao condominioId="c1" />);
+    await screen.findByLabelText(/vagas de visitante/i);
+    expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull();
+    expect(screen.queryByLabelText(/quem pediu esta mudança/i)).toBeNull();
+    expect(screen.getByText(/peça à administração do sistema/i)).toBeTruthy();
+  });
+
+  it('e mostra os valores, travados, para a gestão poder consultar', async () => {
+    api.configuracao.mockResolvedValue(atual);
+    render(<Configuracao condominioId="c1" />);
+    const vagas = (await screen.findByLabelText(/vagas de visitante/i)) as HTMLInputElement;
+    expect(vagas.disabled).toBe(true);
+    expect(vagas.value).toBe(String(atual.vagasDeVisitante));
   });
 
   it('avisa o que desligar as duas leituras significa', async () => {
     api.configuracao.mockResolvedValue(atual);
-    render(<Configuracao condominioId="c1" />);
+    render(<Configuracao condominioId="c1" editavel />);
     expect(await screen.findByText(/aumenta a chance de abrir para placa lida errado/i)).toBeTruthy();
   });
 });

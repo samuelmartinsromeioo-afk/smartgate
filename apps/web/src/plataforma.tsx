@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { type CondominioDaLista, type LinhaDaVisaoGeral, type Portao, type Registro, api } from './api.js';
 import { Aviso, Botao, Campo, Cartao, Escolha, type Gravidade, Numero, Selo, Vazio, dataEHora, idade } from './comum.js';
+import { Configuracao } from './condominio.js';
 
 function useDados<T>(carregar: () => Promise<T>): { dados: T | null; erro: string | null; recarregar: () => void } {
   const [dados, setDados] = useState<T | null>(null);
@@ -355,6 +356,22 @@ export function Condominios({
 
       {/* key: trocar de condomínio zera o formulário, para não criar portão no condomínio errado. */}
       {escolhido !== '' ? <PortoesDaInstalacao key={escolhido} condominioId={escolhido} /> : null}
+
+      {/*
+        A configuração do condomínio é alterada AQUI, pela plataforma, e não pelo
+        síndico — decisão de 21/12/2026. Reaproveita a mesma tela do painel do
+        condomínio, com `editavel`, para a lista de campos e as explicações não
+        existirem em dois lugares e divergirem com o tempo.
+      */}
+      {escolhido !== '' ? (
+        <Cartao titulo="Regras deste condomínio">
+          <p className="fraco">
+            O síndico <strong>vê</strong> estas regras e não as altera. Mudança se faz aqui, a pedido formal do
+            condomínio, e fica registrada com a origem do pedido.
+          </p>
+          <Configuracao condominioId={escolhido} editavel lerDaPlataforma />
+        </Cartao>
+      ) : null}
 
       <Aviso texto={erro} gravidade="GRAVE" />
       <Cartao titulo={`Todos os condomínios (${lista.length})`}>
