@@ -19,12 +19,14 @@ import {
   type PedidoDeCadastro,
   type PessoaDaPortaria,
   type Portao,
+  type Posso,
   type Registro,
   type Unidade,
   type Veiculo,
   api,
 } from './api.js';
 import { Aviso, Botao, Campo, Cartao, Escolha, type Gravidade, Numero, Selo, Vazio, baixar, dataEHora, idade, placaLegivel } from './comum.js';
+import { QUEM_MUDA, frasesDeCarro, frasesDeVisitante, limiteDaUnidadeEmTexto } from './regras.js';
 
 /**
  * Carrega algo da API e devolve estado + recarregar. Erro vira texto, nunca
@@ -52,6 +54,37 @@ function useDados<T>(carregar: () => Promise<T>): { dados: T | null; erro: strin
 }
 
 // --- painel inicial ---------------------------------------------------------
+
+/**
+ * As regras deste condomínio, na tela em que valem.
+ *
+ * Existe porque a gestão não tem mais tela de configuração (21/12/2026): sem
+ * isto, o síndico não tinha como saber o limite de carros nem para responder
+ * ao morador que reclama. A escolha foi mostrar cada regra onde ela é usada, em
+ * vez de devolver uma tela de consulta que ninguém abre antes de precisar.
+ *
+ * O cartão não tem botão de propósito: aqui não se muda nada.
+ */
+function Regras({ frases }: { frases: readonly string[] }) {
+  return (
+    <Cartao titulo="As regras deste condomínio">
+      <ul className="regras">
+        {frases.map((f) => (
+          <li key={f}>{f}</li>
+        ))}
+      </ul>
+      <p className="fraco">{QUEM_MUDA}</p>
+    </Cartao>
+  );
+}
+
+/** As regras do condomínio, para a tela que precisa delas. */
+function useRegras(condominioId: string): Posso | null {
+  // Regra na tela é conforto: se a rota falhar, a tela continua funcionando sem
+  // ela. Por isso o erro não aparece — apareceria no lugar errado, e a pessoa
+  // veio aqui aprovar um carro, não ler uma regra.
+  return useDados<Posso>(useCallback(() => api.posso(condominioId), [condominioId])).dados;
+}
 
 export function Painel({ condominioId }: { condominioId: string }) {
   const { dados, erro } = useDados<PainelDados>(useCallback(() => api.painel(condominioId), [condominioId]));
@@ -178,6 +211,7 @@ export function Painel({ condominioId }: { condominioId: string }) {
 
 export function Unidades({ condominioId }: { condominioId: string }) {
   const { dados, erro, recarregar } = useDados<Unidade[]>(useCallback(() => api.unidades(condominioId), [condominioId]));
+  const regras = useRegras(condominioId);
   const [bloco, setBloco] = useState('');
   const [numero, setNumero] = useState('');
   const [aviso, setAviso] = useState<{ texto: string; gravidade: Gravidade } | null>(null);
@@ -214,6 +248,7 @@ export function Unidades({ condominioId }: { condominioId: string }) {
               <tr>
                 <th scope="col">Unidade</th>
                 <th scope="col">Situação</th>
+                <th scope="col">Carros</th>
                 <th scope="col">Ações</th>
               </tr>
             </thead>
@@ -222,6 +257,12 @@ export function Unidades({ condominioId }: { condominioId: string }) {
                 <tr key={u.id}>
                   <td>{[u.bloco, u.numero].filter((x) => x != null && x !== '').join(' ')}</td>
                   <td>{u.situacao === 'ATIVA' ? <Selo gravidade="OK">ativa</Selo> : <Selo gravidade="ATENCAO">inativa</Selo>}</td>
+                  {/*
+                    Quantos carros esta unidade pode ter. A exceção substitui o
+                    limite do condomínio, e quem a define é a plataforma: aqui é
+                    só leitura, para o síndico poder responder ao morador.
+                  */}
+                  <td>{limiteDaUnidadeEmTexto(u.limiteDeVeiculos ?? null, regras?.veiculosPorUnidade ?? null)}</td>
                   <td className="acoes-da-linha">
                     <Botao
                       aoClicar={async () => {
@@ -583,6 +624,7 @@ const SITUACOES: Record<string, { texto: string; gravidade: Gravidade }> = {
 export function Veiculos({ condominioId }: { condominioId: string }) {
   const { dados, erro, recarregar } = useDados<Veiculo[]>(useCallback(() => api.veiculos(condominioId), [condominioId]));
   const unidades = useDados<Unidade[]>(useCallback(() => api.unidades(condominioId), [condominioId]));
+  const regras = useRegras(condominioId);
   const [placa, setPlaca] = useState('');
   const [cor, setCor] = useState('');
   const [marca, setMarca] = useState('');
@@ -609,9 +651,12 @@ export function Veiculos({ condominioId }: { condominioId: string }) {
   };
 
   const limpa = placa.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  // Exceções contadas da própria lista de unidades, que a tela já carregou.
+  const excecoes = lista.filter((u) => u.limiteDeVeiculos != null).length;
 
   return (
     <>
+      {regras != null ? <Regras frases={frasesDeCarro(regras, excecoes)} /> : null}
       <Cartao titulo="Novo veículo">
         <div className="linha">
           <Campo rotulo="Placa" valor={placa} aoMudar={(v) => setPlaca(v.toUpperCase())} obrigatorio dica={limpa.length === 7 ? placaLegivel(limpa) : `${limpa.length} de 7`} />
@@ -742,12 +787,20 @@ export function Veiculos({ condominioId }: { condominioId: string }) {
 
 export function Visitantes({ condominioId }: { condominioId: string }) {
   const { dados, erro, recarregar } = useDados<Liberacao[]>(useCallback(() => api.visitantes(condominioId), [condominioId]));
+  const regras = useRegras(condominioId);
   const [aviso, setAviso] = useState<string | null>(null);
 
   return (
     <>
       <Aviso texto={erro} gravidade="GRAVE" />
       <Aviso texto={aviso} />
+      {/*
+        As regras vêm antes da lista nesta tela porque são a resposta de "liberei
+        o visitante e mesmo assim ele não entrou": vaga ocupada manda para a
+        portaria, fora do horário o portão nega. Sem isto, o síndico abria um
+        chamado para cada caso.
+      */}
+      {regras != null ? <Regras frases={frasesDeVisitante(regras)} /> : null}
       <Cartao titulo={`Liberações de visitante (${dados?.length ?? 0})`}>
         <p className="fraco">
           Quem libera visitante é o morador, pelo aplicativo. A gestão vê e pode cancelar. A liberação vence sozinha,
@@ -1074,7 +1127,7 @@ export function Portoes({ condominioId }: { condominioId: string }) {
 const CAMPOS_DA_CONFIGURACAO: readonly {
   readonly chave: string;
   readonly rotulo: string;
-  readonly tipo: 'numero' | 'sim-nao' | 'escolha';
+  readonly tipo: 'numero' | 'numero-ou-vazio' | 'sim-nao' | 'escolha';
   readonly ajuda: string;
   readonly opcoes?: readonly { readonly valor: string; readonly texto: string }[];
 }[] = [
@@ -1086,6 +1139,28 @@ const CAMPOS_DA_CONFIGURACAO: readonly {
     opcoes: [
       { valor: 'GESTAO', texto: 'Passa por aprovação da gestão' },
       { valor: 'AUTOMATICA', texto: 'Fica ativo na hora' },
+    ],
+  },
+  /*
+   * Estes dois faltavam no formulário até 21/12/2026, e isso era um buraco de
+   * verdade: a API aceita os dois campos e o limite de carros é imposto a cada
+   * cadastro, mas não havia por onde a plataforma defini-lo. O condomínio que
+   * pedisse "dois carros por apartamento" não seria atendido.
+   */
+  {
+    chave: 'veiculosPorUnidade',
+    rotulo: 'Carros por apartamento',
+    tipo: 'numero-ou-vazio',
+    ajuda: 'Vazio = sem limite. Um apartamento pode ter exceção, em Unidades.',
+  },
+  {
+    chave: 'aprovacaoDeMorador',
+    rotulo: 'Quem abre o link do convite',
+    tipo: 'escolha',
+    ajuda: 'Morador libera visitante, e visitante abre o portão: entrada na hora depende do link ter prazo e número de usos.',
+    opcoes: [
+      { valor: 'AUTOMATICA', texto: 'Já vira morador na hora' },
+      { valor: 'SINDICO', texto: 'Fica na fila do síndico' },
     ],
   },
   { chave: 'visitantesPermitidos', rotulo: 'Aceitar visitante de carro', tipo: 'sim-nao', ajuda: 'Desligado, nenhum visitante entra de carro.' },
@@ -1163,7 +1238,16 @@ export function Configuracao({ condominioId }: { condominioId: string }) {
                   key={c.chave}
                   rotulo={c.rotulo}
                   valor={String(valor(c.chave) ?? '')}
-                  aoMudar={(v) => setMudancas({ ...mudancas, [c.chave]: Number(v) })}
+                  aoMudar={(v) =>
+                    setMudancas({
+                      ...mudancas,
+                      // Campo que aceita vazio manda `null` (= sem limite). Sem
+                      // isto, apagar o número virava `Number('')`, ou seja 0 —
+                      // e a API recusaria com "mínimo 1", sem a pessoa entender
+                      // que o que ela queria era justamente tirar o limite.
+                      [c.chave]: c.tipo === 'numero-ou-vazio' && v.trim() === '' ? null : Number(v),
+                    })
+                  }
                   tipo="number"
                   dica={c.ajuda}
                 />

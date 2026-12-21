@@ -16,6 +16,8 @@
  * a tela volta para o login em vez de ficar tentando.
  */
 
+import type { RegrasDoCondominio } from './regras.js';
+
 export class ErroDaApi extends Error {
   constructor(
     readonly status: number,
@@ -224,11 +226,30 @@ export interface Veiculo {
   readonly modelo?: string | null;
 }
 
+/** `GET /condominios/:id/posso`: o que esta pessoa pode fazer, com as regras. */
+export interface Posso extends RegrasDoCondominio {
+  readonly gestao: boolean;
+  readonly portaria: boolean;
+  /** Só para morador: o limite da unidade dele, já descontado o que usou. */
+  readonly unidades: readonly {
+    readonly unidadeId: string;
+    readonly limite: number | null;
+    readonly usados: number;
+    readonly cabem: number | null;
+    readonly origem: 'SEM_LIMITE' | 'CONDOMINIO' | 'EXCECAO_DA_UNIDADE';
+  }[];
+}
+
 export interface Unidade {
   readonly id: string;
   readonly bloco: string | null;
   readonly numero: string;
   readonly situacao: string;
+  /**
+   * Exceção de limite de carros desta unidade. Só vem para a gestão, e só
+   * para leitura: quem muda é a plataforma.
+   */
+  readonly limiteDeVeiculos?: number | null;
 }
 
 export interface Morador {
@@ -354,6 +375,12 @@ export const api = {
   painel: (c: string) => pedir<Painel>(`condominios/${c}/painel`),
   equipamentos: (c: string) => pedir<Equipamentos>(`condominios/${c}/equipamentos`),
   unidades: (c: string) => pedir<Unidade[]>(`condominios/${c}/unidades`),
+  /**
+   * As regras deste condomínio, com os números prontos. Rota que já existia
+   * para o aplicativo não oferecer botão que vai dar erro; o painel usa a
+   * mesma para mostrar cada regra na tela em que ela vale.
+   */
+  posso: (c: string) => pedir<Posso>(`condominios/${c}/posso`),
   criarUnidade: (c: string, bloco: string | null, numero: string) =>
     pedir<Unidade>(`condominios/${c}/unidades`, { metodo: 'POST', corpo: { bloco, numero } }),
   alterarUnidade: (c: string, id: string, situacao: string) =>

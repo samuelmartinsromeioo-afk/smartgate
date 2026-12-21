@@ -18,17 +18,18 @@ pede para configurar um aplicativo autenticador (Google Authenticator, Authy,
 
 | Aba | Para quê |
 |---|---|
-| **Painel** | Como está o condomínio agora: passagens de hoje, o que está esperando aprovação, equipamento com problema |
-| **Unidades** | Blocos e apartamentos |
+| **Painel** | Como está o condomínio agora: passagens de hoje, o que está esperando aprovação, câmeras e servidores com problema |
+| **Unidades** | Blocos e apartamentos, e quantos carros cada um pode ter |
 | **Moradores** | Quem mora em cada unidade |
 | **Veículos** | Os carros, e quais estão ativos, bloqueados ou esperando você |
 | **Visitantes** | Quem está liberado agora |
 | **Histórico** | Toda passagem, com motivo |
 | **Auditoria** | Quem mexeu em quê, e quando |
-| **Equipamentos** | Câmeras, controladoras e o servidor da guarita |
 | **Portões** | Os portões instalados, só para consulta. Quem cadastra é a equipe de instalação, conforme o contrato: para incluir ou mudar um portão, fale com o suporte |
 | **Portaria** | A senha de cada porteiro |
-| **Configuração** | As regras do condomínio |
+
+São nove abas. **Não há aba de Configuração** — veja a seção seguinte. O estado
+de câmeras, controladoras e servidor da guarita aparece dentro do **Painel**.
 
 ---
 
@@ -44,9 +45,26 @@ mudar e por quê** (ata de assembleia, decisão do conselho). A alteração é f
 por lá e fica registrada com a origem do pedido. Quando sair, você recebe um
 aviso no aplicativo.
 
-Para **saber** qual é a regra hoje — quantos carros cada apartamento pode ter,
-por exemplo —, pergunte também. É o lado chato do arranjo, e é consequência de
-a decisão não ser sua.
+Mas você **não precisa perguntar para saber** qual é a regra: cada uma aparece
+escrita na tela em que ela vale, num quadro "As regras deste condomínio".
+
+| Onde | O que está escrito lá |
+|---|---|
+| **Veículos** | Quantos carros cada apartamento pode ter; se há apartamento com limite diferente; se o carro do morador espera a sua aprovação |
+| **Unidades** | O limite de cada apartamento, um a um, na coluna **Carros**. "(exceção)" quer dizer que aquele apartamento tem um limite próprio, diferente do resto |
+| **Visitantes** | Por quantos dias o morador pode liberar; quantas liberações cabem por apartamento; quantas vagas de visitante o condomínio tem; em que horários visitante entra |
+| **Moradores** | Se quem abre o link do convite já vira morador na hora ou fica esperando você |
+
+Isso cobre a pergunta que mais chega ao síndico: **"liberei o visitante e mesmo
+assim ele não entrou"**. As duas causas são regra do condomínio e estão na tela
+de Visitantes:
+
+- **as vagas de visitante acabaram** — o próximo visitante não é barrado, é
+  mandado para a portaria, e o porteiro decide;
+- **está fora do horário permitido** — aí o portão nega mesmo. Quem já está
+  dentro continua conseguindo sair a qualquer hora.
+
+O que você não pode é **mudar**. Para isso, o e-mail.
 
 Isso não é desconfiança de você. A configuração decide **quando o portão abre
 sozinho**, e deixar essa decisão com quem o condomínio elege cria dois
@@ -96,15 +114,22 @@ Quem foi recusado pode pedir de novo depois de corrigir.
 
 ### Quantos carros cada apartamento pode ter
 
-Em **Configuração**, `veiculosPorUnidade`. O padrão é **sem limite**.
+**Está escrito em Veículos**, no alto da tela, e apartamento por apartamento na
+coluna **Carros** da aba Unidades. O padrão é **sem limite**. Quem muda é a
+administração, a pedido seu por e-mail.
 
 Contam os carros ativos **e** os que estão esperando sua aprovação — senão
-bastaria pedir dez de uma vez. Para o apartamento com duas vagas, dê uma
-**exceção à unidade** em vez de subir o limite do condomínio inteiro.
+bastaria pedir dez de uma vez. O apartamento com duas vagas recebe uma
+**exceção**, em vez de o condomínio inteiro subir de limite; é a linha marcada
+"(exceção)" em Unidades.
 
 > Ligar o limite **não apaga carro nenhum**. Um apartamento que já tem 3 carros
 > num condomínio que passou a permitir 1 continua com os 3: ele só não cadastra
 > mais. Tirar carro é decisão sua, caso a caso.
+
+Quando um morador disser que não consegue cadastrar o carro: abra **Unidades**,
+procure o apartamento dele e veja a coluna Carros. O número que está lá é o que
+a API vai cobrar.
 
 
 ## 2. Cadastrar quem mora
@@ -155,8 +180,10 @@ Antes de aprovar, confira três coisas:
 O sistema recusa a mesma placa ativa em duas unidades do mesmo condomínio. Se
 der conflito, é mudança de dono ou cadastro errado — resolva antes.
 
-> Se o condomínio preferir, dá para ligar **aprovação automática** na
-> Configuração. Pense bem: ela tira a sua conferência do caminho.
+> Se o condomínio preferir, dá para ligar **aprovação automática** — aí o carro
+> do morador entra liberado sem passar por você. É pedido por e-mail, como toda
+> regra, e a tela de Veículos diz qual das duas está valendo hoje. Pense bem:
+> ela tira a sua conferência do caminho.
 
 ---
 
@@ -164,15 +191,17 @@ der conflito, é mudança de dono ou cadastro errado — resolva antes.
 
 O morador libera pelo aplicativo. Você vê, cancela e encurta.
 
-Na **Configuração** você define:
+As regras de visitante aparecem **no alto da própria tela de Visitantes**. Mudar
+qualquer uma é pedido por e-mail; o que está lá é só para você saber o que está
+valendo hoje:
 
 | Item | O que é |
 |---|---|
 | Aceita visitante de carro | Liga/desliga tudo |
-| Vagas de visitante | Quantos podem estar dentro ao mesmo tempo |
+| Vagas de visitante | Quantos podem estar dentro ao mesmo tempo. Com as vagas cheias, o próximo **vai para a portaria** — não é negado |
 | Visitantes simultâneos por unidade | Quantas liberações abertas cada unidade pode ter |
 | Prazo máximo | O maior prazo que o morador pode dar |
-| Horários permitidos | Em que faixa visitante pode **entrar** |
+| Horários permitidos | Em que faixa visitante pode **entrar**. Fora dela o portão **nega** |
 
 > **Horário vale só para entrar.** Quem já está dentro sai a qualquer hora — o
 > portão não prende ninguém lá dentro. Vazio quer dizer "qualquer horário", que é
@@ -231,8 +260,8 @@ nem você.
 
 ## 8. Equipamentos
 
-Mostra o que a guarita relatou: câmeras, controladoras, servidor local, última
-sincronização.
+No **Painel**, mostra o que a guarita relatou: câmeras, controladoras, servidor
+local, última sincronização. Não é aba separada.
 
 Você recebe aviso de prioridade alta quando:
 

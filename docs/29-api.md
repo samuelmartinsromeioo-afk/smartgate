@@ -94,12 +94,12 @@ linha de outro.
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
 | GET | `/painel` | qualquer papel | Visão do dia |
-| GET | `/unidades` | qualquer | Lista |
+| GET | `/unidades` | qualquer | Lista. Para a **gestão** vem também `observacoes` e `limiteDeVeiculos` (a exceção de carros da unidade, **só leitura** — quem define é a plataforma) |
 | POST | `/unidades` | gestão | `{bloco, numero}` |
 | PATCH | `/unidades/:id` | gestão | Altera |
 | GET | `/portoes` | gestão, portaria | Lista. **Só leitura**: portão é cadastrado pela plataforma (`/plataforma/condominios/:id/portoes`) |
 | GET | `/equipamentos` | gestão | O que o servidor local relatou |
-| GET | `/posso` | qualquer papel | **O que esta pessoa pode fazer**, com números prontos: visitante ligado, limite de carros da unidade, quantos já tem, quantos cabem. Existe para o aplicativo não oferecer botão que vai dar erro — é conveniência de tela, não autorização |
+| GET | `/posso` | qualquer papel | **O que esta pessoa pode fazer**, com números prontos: visitante ligado, prazo e liberações por unidade, vagas de visitante, horários em que visitante entra, aprovação de veículo, limite de carros da unidade, quantos já tem, quantos cabem. Existe para o aplicativo não oferecer botão que vai dar erro — é conveniência de tela, não autorização. **É também de onde o painel tira as regras que mostra em cada tela**, já que a gestão não tem tela de configuração |
 | GET | `/configuracao` | gestão | As regras do condomínio. **Só leitura**: quem altera é a plataforma |
 
 #### Pedidos de cadastro (autocadastro do morador)

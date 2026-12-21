@@ -32,7 +32,7 @@ Referência: [diagramas](docs/28-diagramas.md) · [APIs](docs/29-api.md) · [ver
 | Servidor local | `apps/local` | Instalação por token de uso único, só aplica pacote assinado pela nuvem, fila de eventos (outbox) que entrega cada evento exatamente uma vez, receptor HTTP das câmeras, comando do portão, ordens dadas na portaria sem internet, relógio conferido e simuladores de cenário e de bancada |
 | Segunda leitura | `servicos/reconhecimento` | Serviço Python separado (fast-alpr + ONNX, tudo MIT) que dá a segunda opinião sobre a placa; se cair, o condomínio segue e a passagem vira dúvida |
 | Tela da portaria | `apps/portaria` | Fila dos casos que a regra mandou para uma pessoa, abertura com motivo, visitantes esperados e bloqueio de placa. Servida pelo servidor local: **funciona sem internet** |
-| Painéis | `apps/web` | Painel do condomínio (cadastros, histórico, configuração, auditoria) e da plataforma (visão geral, instalação, suspensão) |
+| Painéis | `apps/web` | Painel do condomínio (cadastros, histórico, auditoria) e da plataforma (visão geral, instalação, suspensão, **configuração de cada condomínio**) |
 | Aplicativo do morador | `apps/morador` | Web instalável: veículos, liberação de visitante com prazo, histórico da unidade, avisos e botão de emergência. Nunca abre portão |
 | Avisos por push | `apps/api/src/modulos/avisos` | Web Push cifrado fim a fim (RFC 8291) e assinado (VAPID), provado contra o vetor oficial do RFC. A placa sai do push e fica só na caixa: push aparece em tela bloqueada |
 | E-mail e recuperação | `apps/api/src/modulos/email`, `.../auth/recuperacao.service.ts` | SMTP falado direto no socket, sem dependência nova; recuperação de senha com token de uso único, e o segundo fator continua obrigatório para quem tem MFA |

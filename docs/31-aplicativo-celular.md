@@ -38,8 +38,8 @@ Quatro abas: **Início**, **Carros**, **Visitantes**, **Avisos**.
 | Tela | O que mostra | Ação principal |
 |---|---|---|
 | **Início** | Cartões grandes e tocáveis: carros esperando, avisos importantes, visitantes agora, e o movimento de hoje (entraram / saíram / barrados) | Tocar no cartão abre a aba |
-| **Carros** | Pendentes com placa grande, cor, modelo e unidade | **Aprovar** · Recusar |
-| **Visitantes** | Quem está liberado e até quando | Cancelar a liberação |
+| **Carros** | Pendentes com placa grande, cor, modelo e unidade; em cima, as regras de carro deste condomínio | **Aprovar** · Recusar |
+| **Visitantes** | Quem está liberado e até quando; em cima, as regras de visitante | Cancelar a liberação |
 | **Avisos** | A caixa de avisos, não lidos primeiro | Marcar como lido |
 | **Quem passou** | Hoje e ontem, uma linha por passagem | — |
 | **Emergência** | Acionar por tipo, e encerrar | Fica **fora** das abas: botão de pânico em barra fixa é tocado sem querer |
@@ -48,6 +48,23 @@ Quatro abas: **Início**, **Carros**, **Visitantes**, **Avisos**.
 **Nenhuma rota nova foi criada na API.** Tudo acima já existia para o painel e
 para o app web do morador — ver [`29` APIs](29-api.md). `src/api/rotas.test.ts`
 tranca isso: ele compara, uma a uma, as rotas que o app chama.
+
+### As regras do condomínio aparecem na tela em que valem
+
+O síndico não tem tela de configuração (ver [`30`](30-papeis-e-permissoes.md)).
+Para ele não ficar sem saber o limite de carros nem o horário de visitante — o
+que trava o atendimento ao morador —, cada regra é escrita na tela em que vale,
+num cartão **sem botão nenhum**: `src/ui/Regras.tsx`, com as frases de
+`src/regras.ts`, a partir de `GET /condominios/:id/posso`.
+
+Duas decisões que não são detalhe:
+
+- o cartão **não** é `Aviso`. `Aviso` tem `accessibilityRole="alert"`, e leitor
+  de tela anuncia alerta interrompendo o que a pessoa está fazendo. Regra é
+  informação calma;
+- `src/regras.ts` é **cópia** de `apps/web/src/regras.ts`, porque o app está
+  fora dos workspaces e não enxerga os pacotes da raiz. Os dois têm o mesmo
+  teste, para falharem juntos quando as frases se separarem.
 
 ---
 

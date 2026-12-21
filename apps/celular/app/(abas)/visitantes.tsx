@@ -4,24 +4,39 @@ import { StyleSheet, Text } from 'react-native';
 import { ErroDaApi } from '../../src/api/erros';
 import { useApp } from '../../src/estado';
 import { ate, placa as formatarPlaca } from '../../src/formato/texto';
+import { frasesDeVisitante } from '../../src/regras';
 import { mapearUnidades, rotuloDaUnidade } from '../../src/unidades';
 import { usarLista } from '../../src/usarLista';
 import { Botao } from '../../src/ui/Botao';
 import { Cartao, Vazio } from '../../src/ui/Cartao';
 import { Confirmacao } from '../../src/ui/Confirmacao';
+import { Regras } from '../../src/ui/Regras';
 import { Tela } from '../../src/ui/Tela';
 import { CORES, TEXTO } from '../../src/ui/estilo';
 import type { Visitante } from '../../src/tipos/smartgate';
 
-/** Quem está liberado agora, e até quando. */
+/**
+ * Quem está liberado agora, e até quando.
+ *
+ * As regras do visitante aparecem aqui em cima porque são a resposta da
+ * pergunta que chega ao síndico: "liberei o visitante e mesmo assim ele não
+ * entrou". As duas causas são regra do condomínio — vaga de visitante ocupada
+ * (vai para a portaria) e fora do horário permitido (o portão nega) — e ele não
+ * tem mais tela de configuração para consultar.
+ */
 export default function Visitantes() {
   const { api, condominio } = useApp();
   const id = condominio?.id ?? '';
 
   const buscar = useCallback(async () => {
-    if (id === '') return { liberacoes: [], unidades: mapearUnidades([]) };
-    const [liberacoes, unidades] = await Promise.all([api.visitantesAgora(id), api.unidades(id).catch(() => [])]);
-    return { liberacoes, unidades: mapearUnidades(unidades) };
+    if (id === '') return { liberacoes: [], unidades: mapearUnidades([]), posso: null };
+    const [liberacoes, unidades, posso] = await Promise.all([
+      api.visitantesAgora(id),
+      api.unidades(id).catch(() => []),
+      // Regra na tela é conforto: se esta rota falhar, a lista continua.
+      api.posso(id).catch(() => null),
+    ]);
+    return { liberacoes, unidades: mapearUnidades(unidades), posso };
   }, [api, id]);
   const { dados, carregando, erro, atualizar } = usarLista(buscar);
 
@@ -55,6 +70,8 @@ export default function Visitantes() {
       erro={erro ?? recado}
       rodape="Quem libera visitante é o morador, pelo aplicativo dele. Aqui você vê quem está liberado e pode cancelar."
     >
+      {dados?.posso != null ? <Regras frases={frasesDeVisitante(dados.posso)} /> : null}
+
       {lista.length === 0 && !carregando ? <Vazio>Nenhum visitante liberado neste momento.</Vazio> : null}
 
       {lista.map((v) => (

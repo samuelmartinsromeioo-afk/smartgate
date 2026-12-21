@@ -270,6 +270,25 @@ select {
   border-radius: 6px;
 }
 
+/*
+ * As regras do condomínio, mostradas na tela em que cada uma vale. Sem marcador
+ * de lista e com um traço à esquerda: é informação para ler de relance no meio
+ * de um atendimento, não uma lista de tarefas.
+ */
+.regras {
+  list-style: none;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.regras li {
+  padding: 0.4rem 0 0.4rem 0.8rem;
+  border-left: 4px solid var(--borda);
+  line-height: 1.45;
+}
+
 .acoes {
   display: flex;
   gap: 0.8rem;

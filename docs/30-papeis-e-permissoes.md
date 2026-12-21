@@ -188,8 +188,20 @@ em seguida — é assim que uma decisão na nuvem vira comportamento no portão.
 
 > **O síndico não tem tela de configuração** (21/12/2026). Nem para consultar: a
 > tela de consulta foi retirada porque não deixava mexer em nada — era mais um
-> item de menu para abrir, ler e fechar. Quando ele precisa saber uma regra,
-> pergunta à administração.
+> item de menu para abrir, ler e fechar.
+>
+> **Mas ele consegue ver cada regra**, na tela em que ela vale, num quadro sem
+> botão nenhum: o limite de carros e a aprovação de veículo em **Veículos**, o
+> limite de cada apartamento (com "(exceção)" quando é próprio) na coluna
+> **Carros** de **Unidades**, e prazo, vagas e horário de visitante em
+> **Visitantes**. A fonte é `GET /condominios/:id/posso`, que já existia para o
+> aplicativo não oferecer botão fadado a erro, mais `limiteDeVeiculos` em
+> `GET /condominios/:id/unidades` — só para a gestão, e só leitura.
+>
+> Isto não devolve poder nenhum: ele lê o número, não o muda. O que resolve é o
+> atendimento ao morador — sem isso, o síndico não tinha como responder "por que
+> não consigo cadastrar meu carro?" nem "liberei o visitante e ele não entrou",
+> e abria um chamado para cada caso.
 >
 > **Por que a configuração não é dele**: ela decide com
 > que confiança o portão abre sozinho, se visitante entra, se carro de morador

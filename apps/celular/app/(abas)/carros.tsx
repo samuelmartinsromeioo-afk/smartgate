@@ -4,12 +4,14 @@ import { StyleSheet, Text, View } from 'react-native';
 import { ErroDaApi } from '../../src/api/erros';
 import { useApp } from '../../src/estado';
 import { placa as formatarPlaca, quando } from '../../src/formato/texto';
+import { frasesDeCarro } from '../../src/regras';
 import { mapearUnidades, rotuloDaUnidade } from '../../src/unidades';
 import { usarLista } from '../../src/usarLista';
 import { Botao } from '../../src/ui/Botao';
 import { Campo } from '../../src/ui/Campo';
 import { Aviso, Cartao, Vazio } from '../../src/ui/Cartao';
 import { Confirmacao } from '../../src/ui/Confirmacao';
+import { Regras } from '../../src/ui/Regras';
 import { Tela } from '../../src/ui/Tela';
 import { CORES, TEXTO } from '../../src/ui/estilo';
 import type { Veiculo } from '../../src/tipos/smartgate';
@@ -19,7 +21,9 @@ type Pergunta = { veiculo: Veiculo; acao: 'aprovar' | 'recusar' };
 /**
  * Carros. A tela é a mesma, o conteúdo muda com o papel:
  *
- *   - **gestão** vê a fila de aprovação, e a ação é aprovar;
+ *   - **gestão** vê a fila de aprovação, e a ação é aprovar. Em cima, as regras
+ *     de carro deste condomínio: é onde o síndico fica sabendo o limite por
+ *     apartamento, já que não tem mais tela de configuração;
  *   - **morador** vê os próprios carros e cadastra um novo — dentro do limite
  *     que o condomínio configurou, e a tela já diz quantos cabem ANTES de a
  *     pessoa digitar a placa. Oferecer um botão que vai dar erro é desrespeito
@@ -42,7 +46,9 @@ export default function Carros() {
     const [carros, unidades, posso] = await Promise.all([
       ehGestao ? api.carrosEsperando(id) : api.meusVeiculos(id, minhaUnidade),
       api.unidades(id).catch(() => []),
-      ehGestao ? Promise.resolve(null) : api.posso(id).catch(() => null),
+      // A gestão também lê daqui, desde 21/12/2026: é como o síndico fica
+      // sabendo o limite de carros, já que não tem mais tela de configuração.
+      api.posso(id).catch(() => null),
     ]);
     return { carros, unidades: mapearUnidades(unidades), posso };
   }, [api, id, ehGestao, minhaUnidade]);
@@ -75,6 +81,9 @@ export default function Carros() {
   }
 
   const lista = dados?.carros ?? [];
+  // Apartamentos com limite próprio, contados da lista de unidades que a tela
+  // já carregou para mostrar bloco e número.
+  const excecoes = [...(dados?.unidades.values() ?? [])].filter((u) => u.limiteDeVeiculos != null).length;
 
   // --- o que o morador vê --------------------------------------------------
   if (!ehGestao) {
@@ -168,6 +177,8 @@ export default function Carros() {
       erro={erro ?? recado}
       rodape="Para cadastrar um carro novo, bloquear ou trocar de unidade, use o painel no computador."
     >
+      {dados?.posso != null ? <Regras frases={frasesDeCarro(dados.posso, excecoes)} /> : null}
+
       {lista.length === 0 && !carregando ? <Vazio>Nenhum carro esperando sua aprovação. Está tudo em dia.</Vazio> : null}
 
       {lista.map((v) => (

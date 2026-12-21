@@ -17,6 +17,8 @@
  * derruba a tela inteira.
  */
 
+import type { RegrasDoCondominio } from '../regras';
+
 export type Papel = 'SUPERADMIN' | 'SUPORTE' | 'ADMIN_CONDOMINIO' | 'SINDICO' | 'PORTEIRO' | 'MORADOR';
 
 export interface Eu {
@@ -56,6 +58,8 @@ export interface Unidade {
   readonly id: string;
   readonly bloco: string;
   readonly numero: string;
+  /** Exceção de limite de carros. Só vem para a gestão, e só para leitura. */
+  readonly limiteDeVeiculos?: number | null;
 }
 
 export interface Veiculo {
@@ -130,13 +134,9 @@ export interface CondominioPeloCodigo {
 }
 
 /** O que ESTA pessoa pode fazer, com números prontos para a tela. */
-export interface Posso {
+export interface Posso extends RegrasDoCondominio {
   readonly gestao: boolean;
   readonly portaria: boolean;
-  readonly visitantesPermitidos: boolean;
-  readonly prazoMaximoDeVisitanteDias: number;
-  readonly aprovacaoDeVeiculo: 'GESTAO' | 'AUTOMATICA';
-  readonly veiculosPorUnidade: number | null;
   readonly unidades: readonly {
     readonly unidadeId: string;
     readonly limite: number | null;

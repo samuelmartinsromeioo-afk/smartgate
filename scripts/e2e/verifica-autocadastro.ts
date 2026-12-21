@@ -356,6 +356,38 @@ async function main(): Promise<void> {
     (await http('POST', `/condominios/${condA.id}/veiculos`, { unidadeId: unidadeA.id, placa: 'EXC1E55', cor: 'cinza' }, tokenAprovado)).status === 201,
   );
 
+  // --- 9b. As regras chegam ao síndico, que não tem mais tela de configuração -
+  secao('9b. As regras chegam a quem administra');
+
+  // Desde 21/12/2026 a gestão não tem tela de configuração: as regras aparecem
+  // nas telas em que valem, e `GET /posso` é de onde elas vêm. Se estes campos
+  // sumirem da resposta, as telas calam e ninguém percebe — por isso ficam aqui.
+  await configurar(condA.id, { vagasDeVisitante: 2, horariosDeVisitante: [{ dias: [1, 2, 3, 4, 5], inicio: 480, fim: 1080 }] });
+  const regras = await http('GET', `/condominios/${condA.id}/posso`, undefined, tokenA);
+  confere('o síndico lê o limite de carros do condomínio', regras.corpo.veiculosPorUnidade === 2, regras.corpo);
+  confere('o síndico lê as vagas de visitante', regras.corpo.vagasDeVisitante === 2, regras.corpo);
+  confere(
+    'o síndico lê o horário em que visitante entra',
+    Array.isArray(regras.corpo.horariosDeVisitante) && regras.corpo.horariosDeVisitante[0]?.inicio === 480,
+    regras.corpo,
+  );
+  confere('o síndico lê se o carro do morador espera aprovação', typeof regras.corpo.aprovacaoDeVeiculo === 'string', regras.corpo);
+
+  // A exceção de uma unidade é o que explica "mas o 101 consegue e eu não".
+  const unidadesDoSindico = await http('GET', `/condominios/${condA.id}/unidades`, undefined, tokenA);
+  confere(
+    'o síndico vê a exceção de carros da unidade, só para ler',
+    (unidadesDoSindico.corpo as { id: string; limiteDeVeiculos?: number | null }[]).find((u) => u.id === unidadeA.id)?.limiteDeVeiculos === 5,
+    unidadesDoSindico.corpo,
+  );
+  const unidadesDoMorador = await http('GET', `/condominios/${condA.id}/unidades`, undefined, tokenAprovado);
+  confere(
+    'o morador NÃO recebe a exceção de outras unidades',
+    (unidadesDoMorador.corpo as Record<string, unknown>[]).every((u) => u.limiteDeVeiculos === undefined),
+    unidadesDoMorador.corpo,
+  );
+  await configurar(condA.id, { horariosDeVisitante: [] });
+
   // --- 10. Visitante quando o condomínio não permite -------------------------
   secao('10. Visitante desligado pelo condomínio');
 

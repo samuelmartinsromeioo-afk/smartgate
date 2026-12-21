@@ -107,6 +107,15 @@ export class GestaoController {
         visitantesSimultaneosPorUnidade: cfg.visitantesSimultaneosPorUnidade,
         aprovacaoDeVeiculo: cfg.aprovacaoDeVeiculo,
         veiculosPorUnidade: cfg.veiculosPorUnidade,
+        // As duas abaixo entraram em 21/12/2026, quando a tela de configuração
+        // saiu do síndico: sem elas, ele não tinha como saber nem consultando.
+        // São as duas regras que produzem "liberei o visitante e mesmo assim
+        // ele não entrou" — vaga ocupada manda para a portaria, fora do horário
+        // o portão nega. `aprovacaoDeMorador` NÃO entra aqui: essa regra já é
+        // dita junto do próprio link do convite (`entradaAutomatica`), que é
+        // onde ela é usada.
+        vagasDeVisitante: cfg.vagasDeVisitante,
+        horariosDeVisitante: cfg.horariosDeVisitante,
         unidades: porUnidade,
       };
     });
@@ -121,7 +130,10 @@ export class GestaoController {
       return tx.unidade.findMany({
         where: { condominioId: cid, ...(so ? { id: { in: [...so] } } : {}) },
         orderBy: [{ bloco: 'asc' }, { numero: 'asc' }],
-        select: { id: true, bloco: true, numero: true, situacao: true, observacoes: p.gestao },
+        // `limiteDeVeiculos` é só leitura aqui: quem muda a exceção é a
+        // plataforma (saiu daqui em 21/12/2026). O síndico vê para poder
+        // responder ao morador que reclama que não consegue cadastrar o carro.
+        select: { id: true, bloco: true, numero: true, situacao: true, observacoes: p.gestao, limiteDeVeiculos: p.gestao },
       });
     });
   }

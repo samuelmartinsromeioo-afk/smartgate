@@ -32,6 +32,15 @@ const api = {
   portoesDaPlataforma: vi.fn(),
   criarPortao: vi.fn(),
   condominios: vi.fn(),
+  posso: vi.fn(),
+  veiculos: vi.fn(),
+  criarVeiculo: vi.fn(),
+  acaoNoVeiculo: vi.fn(),
+  unidades: vi.fn(),
+  criarUnidade: vi.fn(),
+  alterarUnidade: vi.fn(),
+  visitantes: vi.fn(),
+  cancelarVisitante: vi.fn(),
 };
 
 vi.mock('./api.js', async () => {
@@ -40,7 +49,7 @@ vi.mock('./api.js', async () => {
 });
 
 const { Entrar } = await import('./Entrar.js');
-const { AcessoDaPortaria, Configuracao, Historico, Portoes } = await import('./condominio.js');
+const { AcessoDaPortaria, Configuracao, Historico, Portoes, Unidades, Veiculos, Visitantes } = await import('./condominio.js');
 const { Condominios, VisaoGeral } = await import('./plataforma.js');
 
 const desabilitado = (e: HTMLElement) => (e as HTMLButtonElement).disabled;
@@ -202,6 +211,87 @@ describe('configuração', () => {
     api.configuracao.mockResolvedValue(atual);
     render(<Configuracao condominioId="c1" />);
     expect(await screen.findByText(/aumenta a chance de abrir para placa lida errado/i)).toBeTruthy();
+  });
+});
+
+/**
+ * As regras do condomínio aparecem na tela em que valem.
+ *
+ * É a contrapartida de a gestão não ter mais tela de configuração: se estas
+ * frases sumirem, o síndico volta a não ter como saber o limite de carros nem
+ * para responder ao morador que reclama — e ninguém vai notar, porque nada
+ * quebra.
+ */
+describe('as regras aparecem onde são usadas', () => {
+  const REGRAS = {
+    gestao: true,
+    portaria: false,
+    visitantesPermitidos: true,
+    prazoMaximoDeVisitanteDias: 30,
+    visitantesSimultaneosPorUnidade: 3,
+    aprovacaoDeVeiculo: 'GESTAO' as const,
+    veiculosPorUnidade: 2,
+    vagasDeVisitante: 2,
+    horariosDeVisitante: [],
+    unidades: [],
+  };
+
+  it('veículos diz o limite por apartamento e se o carro espera aprovação', async () => {
+    api.veiculos.mockResolvedValue([]);
+    api.unidades.mockResolvedValue([]);
+    api.posso.mockResolvedValue(REGRAS);
+    render(<Veiculos condominioId="c1" />);
+    expect(await screen.findByText(/no máximo 2 carros/i)).toBeTruthy();
+    expect(screen.getByText(/espera a sua aprovação/i)).toBeTruthy();
+  });
+
+  it('veículos avisa quando algum apartamento tem limite diferente', async () => {
+    api.veiculos.mockResolvedValue([]);
+    api.unidades.mockResolvedValue([
+      { id: 'u1', bloco: 'A', numero: '101', situacao: 'ATIVA', limiteDeVeiculos: 4 },
+      { id: 'u2', bloco: 'A', numero: '102', situacao: 'ATIVA', limiteDeVeiculos: null },
+    ]);
+    api.posso.mockResolvedValue(REGRAS);
+    render(<Veiculos condominioId="c1" />);
+    expect(await screen.findByText(/Um apartamento tem limite diferente/i)).toBeTruthy();
+  });
+
+  // As duas frases desta tela são a resposta de "liberei o visitante e mesmo
+  // assim ele não entrou". Vaga ocupada manda para a portaria; fora do horário
+  // o portão nega. Trocar uma pela outra manda o síndico atrás do problema
+  // errado, então o teste cobra as duas.
+  it('visitantes diz prazo, vagas e horário', async () => {
+    api.visitantes.mockResolvedValue([]);
+    api.posso.mockResolvedValue({
+      ...REGRAS,
+      horariosDeVisitante: [{ dias: [1, 2, 3, 4, 5], inicio: 480, fim: 1080 }],
+    });
+    render(<Visitantes condominioId="c1" />);
+    expect(await screen.findByText(/até 30 dias/i)).toBeTruthy();
+    expect(screen.getByText(/mandado para a portaria/i)).toBeTruthy();
+    expect(screen.getByText(/de segunda a sexta, das 8h às 18h/i)).toBeTruthy();
+  });
+
+  it('unidades mostra quantos carros cada apartamento pode ter, e marca a exceção', async () => {
+    api.unidades.mockResolvedValue([
+      { id: 'u1', bloco: 'A', numero: '101', situacao: 'ATIVA', limiteDeVeiculos: 4 },
+      { id: 'u2', bloco: 'A', numero: '102', situacao: 'ATIVA', limiteDeVeiculos: null },
+    ]);
+    api.posso.mockResolvedValue(REGRAS);
+    render(<Unidades condominioId="c1" />);
+    expect(await screen.findByText('4 carros (exceção)')).toBeTruthy();
+    expect(screen.getByText('2 carros')).toBeTruthy();
+  });
+
+  // A tela é conforto, não autorização: se a rota falhar, a pessoa veio aqui
+  // aprovar um carro e precisa conseguir, mesmo sem ler regra nenhuma.
+  it('se a rota das regras falhar, a tela continua de pé', async () => {
+    api.veiculos.mockResolvedValue([]);
+    api.unidades.mockResolvedValue([]);
+    api.posso.mockRejectedValue(new Error('caiu'));
+    render(<Veiculos condominioId="c1" />);
+    expect(await screen.findByRole('button', { name: 'Cadastrar' })).toBeTruthy();
+    expect(screen.queryByText(/As regras deste condomínio/i)).toBeNull();
   });
 });
 
