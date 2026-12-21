@@ -366,10 +366,10 @@ export function Condominios({
       {escolhido !== '' ? (
         <Cartao titulo="Regras deste condomínio">
           <p className="fraco">
-            O síndico <strong>vê</strong> estas regras e não as altera. Mudança se faz aqui, a pedido formal do
-            condomínio, e fica registrada com a origem do pedido.
+            Só aqui se alteram as regras deste condomínio, a pedido formal dele. O síndico não tem esta tela —
+            quando precisar saber uma regra, ele pergunta.
           </p>
-          <Configuracao condominioId={escolhido} editavel lerDaPlataforma />
+          <Configuracao condominioId={escolhido} />
         </Cartao>
       ) : null}
 

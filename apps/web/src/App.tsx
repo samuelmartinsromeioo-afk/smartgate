@@ -11,7 +11,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { type CondominioDaLista, type Eu, api, avisarQuandoPerderSessao, guardarAcesso, renovar } from './api.js';
 import { Entrar } from './Entrar.js';
-import { AcessoDaPortaria, Auditoria, Configuracao, Historico, Moradores, Painel, PedidosDeCadastro, Portoes, Unidades, Veiculos, Visitantes } from './condominio.js';
+import { AcessoDaPortaria, Auditoria, Historico, Moradores, Painel, PedidosDeCadastro, Portoes, Unidades, Veiculos, Visitantes } from './condominio.js';
 import { AuditoriaDaPlataforma, Condominios, VisaoGeral } from './plataforma.js';
 import { Aviso, Escolha, Selo } from './comum.js';
 
@@ -27,7 +27,6 @@ type Secao =
   | 'historico'
   | 'portoes'
   | 'portaria'
-  | 'configuracao'
   | 'auditoria';
 
 const DA_PLATAFORMA: readonly { readonly id: Secao; readonly texto: string }[] = [
@@ -36,6 +35,12 @@ const DA_PLATAFORMA: readonly { readonly id: Secao; readonly texto: string }[] =
   { id: 'auditoria-plataforma', texto: 'Auditoria' },
 ];
 
+/*
+ * Configuração NÃO está aqui, desde 21/12/2026: as regras do condomínio são
+ * alteradas pela administração do sistema, a pedido formal (ver docs/30). Uma
+ * tela só de consulta, que não deixa mexer em nada, era mais um item de menu
+ * para a gestão abrir, ler e fechar sem fazer nada.
+ */
 const DO_CONDOMINIO: readonly { readonly id: Secao; readonly texto: string }[] = [
   { id: 'painel', texto: 'Painel' },
   { id: 'unidades', texto: 'Unidades' },
@@ -45,7 +50,6 @@ const DO_CONDOMINIO: readonly { readonly id: Secao; readonly texto: string }[] =
   { id: 'historico', texto: 'Histórico' },
   { id: 'portoes', texto: 'Portões' },
   { id: 'portaria', texto: 'Portaria' },
-  { id: 'configuracao', texto: 'Configuração' },
   { id: 'auditoria', texto: 'Auditoria' },
 ];
 
@@ -212,7 +216,6 @@ export function App() {
             {secao === 'historico' ? <Historico condominioId={condominioId} /> : null}
             {secao === 'portoes' ? <Portoes condominioId={condominioId} /> : null}
             {secao === 'portaria' ? <AcessoDaPortaria condominioId={condominioId} /> : null}
-            {secao === 'configuracao' ? <Configuracao condominioId={condominioId} /> : null}
             {secao === 'auditoria' ? <Auditoria condominioId={condominioId} /> : null}
           </>
         ) : null}

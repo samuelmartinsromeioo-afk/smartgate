@@ -32,17 +32,21 @@ pede para configurar um aplicativo autenticador (Google Authenticator, Authy,
 
 ---
 
-## As regras do condomínio: você consulta, não altera
+## As regras do condomínio não ficam com você
 
-Em **Configuração** você vê todas as regras — de que confiança o portão abre
-sozinho, se visitante pode entrar, quantos carros cabem por apartamento, se o
-carro do morador precisa da sua aprovação. **Os campos ficam cinzentos: são para
-consulta.**
+As regras — de que confiança o portão abre sozinho, se visitante pode entrar,
+quantos carros cabem por apartamento, se o carro do morador precisa da sua
+aprovação — são da administração do sistema. **Não há tela de configuração no
+seu painel.**
 
-Para mudar qualquer uma, mande um e-mail à administração do sistema dizendo
-**o que deve mudar e por quê** (ata de assembleia, decisão do conselho). A
-alteração é feita por lá e fica registrada com a origem do pedido. Quando sair,
-você recebe um aviso no aplicativo.
+Para mudar qualquer uma, mande um e-mail à administração dizendo **o que deve
+mudar e por quê** (ata de assembleia, decisão do conselho). A alteração é feita
+por lá e fica registrada com a origem do pedido. Quando sair, você recebe um
+aviso no aplicativo.
+
+Para **saber** qual é a regra hoje — quantos carros cada apartamento pode ter,
+por exemplo —, pergunte também. É o lado chato do arranjo, e é consequência de
+a decisão não ser sua.
 
 Isso não é desconfiança de você. A configuração decide **quando o portão abre
 sozinho**, e deixar essa decisão com quem o condomínio elege cria dois

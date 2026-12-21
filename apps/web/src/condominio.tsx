@@ -1099,36 +1099,23 @@ const CAMPOS_DA_CONFIGURACAO: readonly {
 ];
 
 /**
- * A configuração do condomínio.
+ * A configuração do condomínio — **tela da plataforma**.
  *
- * **Só leitura para a gestão.** Quem altera é a administração do sistema, por
- * pedido formal — decisão de 21/12/2026. O motivo está escrito na própria tela,
- * porque o síndico vai querer saber por que não consegue mexer: a configuração
- * decide com que confiança o portão abre sozinho, se visitante entra e se carro
- * de morador precisa de aprovação. Nas mãos de quem é eleito pelo condomínio e
- * responde a ele, isso é poder de abrir o portão para quem quiser sem deixar de
- * parecer regra.
+ * Mora neste arquivo, junto de `CAMPOS_DA_CONFIGURACAO` e das explicações de
+ * cada regra, mas é usada só pelo painel da plataforma: desde 21/12/2026 as
+ * regras do condomínio são alteradas pela administração do sistema, a pedido
+ * formal. A gestão do condomínio não tem esta tela — nem para consultar, porque
+ * uma tela que não deixa mexer em nada é só mais um item de menu para abrir,
+ * ler e fechar.
  *
- * `editavel` é usado só pelo painel da plataforma, que reaproveita esta mesma
- * tela — assim a lista de campos e as explicações não existem em dois lugares.
+ * O motivo da mudança: a configuração decide com que confiança o portão abre
+ * sozinho, se visitante entra e se carro de morador precisa de aprovação. Nas
+ * mãos de quem é eleito pelo condomínio e responde a ele, isso é poder de abrir
+ * o portão para quem quiser sem deixar de parecer regra do prédio.
  */
-export function Configuracao({
-  condominioId,
-  editavel = false,
-  lerDaPlataforma = false,
-}: {
-  condominioId: string;
-  editavel?: boolean;
-  lerDaPlataforma?: boolean;
-}) {
+export function Configuracao({ condominioId }: { condominioId: string }) {
   const { dados, erro, recarregar } = useDados<Record<string, unknown>>(
-    useCallback(
-      () =>
-        lerDaPlataforma
-          ? api.configuracaoDaPlataforma(condominioId).then((r) => r.configuracao)
-          : api.configuracao(condominioId),
-      [condominioId, lerDaPlataforma],
-    ),
+    useCallback(() => api.configuracaoDaPlataforma(condominioId).then((r) => r.configuracao), [condominioId]),
   );
   const [mudancas, setMudancas] = useState<Record<string, unknown>>({});
   const [pedidoPor, setPedidoPor] = useState('');
@@ -1140,23 +1127,11 @@ export function Configuracao({
     <>
       <Aviso texto={erro} gravidade="GRAVE" />
       <Cartao titulo="Como este condomínio decide">
-        {editavel ? (
-          <p className="fraco">
-            Mudança aqui vai para o servidor do condomínio no próximo pacote, assinada. Enquanto não chegar, vale a
-            configuração anterior. <strong>O síndico é avisado</strong> de que as regras mudaram, e a auditoria guarda
-            quem pediu.
-          </p>
-        ) : (
-          <Aviso
-            gravidade="INFORMACAO"
-            texto={
-              'Estas regras são só para consulta. Para mudar qualquer uma, peça à administração do sistema por ' +
-              'e-mail, dizendo o que deve mudar e por quê. A alteração fica registrada com a origem do pedido. ' +
-              'É assim de propósito: a configuração decide quando o portão abre sozinho, e essa decisão não fica ' +
-              'com quem o condomínio elege — protege o síndico também, de pressão para afrouxar a regra.'
-            }
-          />
-        )}
+        <p className="fraco">
+          Mudança aqui vai para o servidor do condomínio no próximo pacote, assinada. Enquanto não chegar, vale a
+          configuração anterior. <strong>O síndico é avisado</strong> de que as regras mudaram, e a auditoria guarda
+          quem pediu.
+        </p>
         {dados == null ? (
           <p className="fraco">Carregando…</p>
         ) : (
@@ -1170,7 +1145,6 @@ export function Configuracao({
                   aoMudar={(v) => setMudancas({ ...mudancas, [c.chave]: v })}
                   opcoes={c.opcoes ?? []}
                   dica={c.ajuda}
-                  desabilitado={!editavel}
                 />
               ) : c.tipo === 'sim-nao' ? (
                 <Escolha
@@ -1183,7 +1157,6 @@ export function Configuracao({
                     { valor: 'nao', texto: 'Não' },
                   ]}
                   dica={c.ajuda}
-                  desabilitado={!editavel}
                 />
               ) : (
                 <Campo
@@ -1193,13 +1166,11 @@ export function Configuracao({
                   aoMudar={(v) => setMudancas({ ...mudancas, [c.chave]: Number(v) })}
                   tipo="number"
                   dica={c.ajuda}
-                  desabilitado={!editavel}
                 />
               ),
             )}
-            {editavel ? (
-              <>
-                {/*
+            <>
+              {/*
                   A origem do pedido é OBRIGATÓRIA, e a API recusa sem ela: se a
                   plataforma pudesse alterar sem dizer a mando de quem, o poder
                   teria só mudado de mãos.
@@ -1229,10 +1200,9 @@ export function Configuracao({
                   >
                     Salvar
                   </Botao>
-                  {Object.keys(mudancas).length > 0 ? <Botao aoClicar={() => setMudancas({})}>Descartar mudanças</Botao> : null}
-                </div>
-              </>
-            ) : null}
+                {Object.keys(mudancas).length > 0 ? <Botao aoClicar={() => setMudancas({})}>Descartar mudanças</Botao> : null}
+              </div>
+            </>
             <Aviso texto={aviso?.texto ?? null} gravidade={aviso?.gravidade} />
           </>
         )}

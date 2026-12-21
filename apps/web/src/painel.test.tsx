@@ -165,7 +165,7 @@ describe('configuração', () => {
     api.configuracao.mockResolvedValue(atual);
     api.configuracaoDaPlataforma.mockResolvedValue({ nome: 'Alfa', configuracao: atual });
     api.salvarConfiguracaoDaPlataforma.mockResolvedValue(atual);
-    render(<Configuracao condominioId="c1" editavel />);
+    render(<Configuracao condominioId="c1" />);
     const vagas = await screen.findByLabelText(/vagas de visitante/i);
     expect(desabilitado(screen.getByRole('button', { name: 'Salvar' }))).toBe(true);
 
@@ -182,27 +182,25 @@ describe('configuração', () => {
     );
   });
 
-  /** A tela da gestão é de consulta: é o centro da mudança de 21/12/2026. */
-  it('para a gestão, não oferece salvar nem pede origem do pedido', async () => {
-    api.configuracao.mockResolvedValue(atual);
+  /**
+   * A tela lê da PLATAFORMA, e não da rota do condomínio.
+   *
+   * Parece detalhe, mas é o que garante que ela não voltou a ser do síndico por
+   * um caminho lateral: `GET /condominios/:id/configuracao` ainda existe (é só
+   * leitura e inofensiva), e usá-la aqui faria a tela funcionar para a gestão de
+   * novo sem ninguém perceber.
+   */
+  it('lê a configuração pela rota da plataforma, não pela do condomínio', async () => {
+    api.configuracaoDaPlataforma.mockResolvedValue({ nome: 'Alfa', configuracao: atual });
     render(<Configuracao condominioId="c1" />);
     await screen.findByLabelText(/vagas de visitante/i);
-    expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull();
-    expect(screen.queryByLabelText(/quem pediu esta mudança/i)).toBeNull();
-    expect(screen.getByText(/peça à administração do sistema/i)).toBeTruthy();
-  });
-
-  it('e mostra os valores, travados, para a gestão poder consultar', async () => {
-    api.configuracao.mockResolvedValue(atual);
-    render(<Configuracao condominioId="c1" />);
-    const vagas = (await screen.findByLabelText(/vagas de visitante/i)) as HTMLInputElement;
-    expect(vagas.disabled).toBe(true);
-    expect(vagas.value).toBe(String(atual.vagasDeVisitante));
+    expect(api.configuracaoDaPlataforma).toHaveBeenCalledWith('c1');
+    expect(api.configuracao).not.toHaveBeenCalled();
   });
 
   it('avisa o que desligar as duas leituras significa', async () => {
     api.configuracao.mockResolvedValue(atual);
-    render(<Configuracao condominioId="c1" editavel />);
+    render(<Configuracao condominioId="c1" />);
     expect(await screen.findByText(/aumenta a chance de abrir para placa lida errado/i)).toBeTruthy();
   });
 });
