@@ -6,7 +6,7 @@ import { CORES, ESPACO, TEXTO } from '../src/ui/estilo';
 
 /** Decide, na abertura, se vai para o login ou direto para as abas. */
 export default function Abertura() {
-  const { pronto, entrou } = useApp();
+  const { pronto, entrou, ehDaPlataforma } = useApp();
 
   if (!pronto) {
     return (
@@ -16,7 +16,10 @@ export default function Abertura() {
       </View>
     );
   }
-  return <Redirect href={entrou ? '/(abas)/inicio' : '/entrar'} />;
+  if (!entrou) return <Redirect href="/entrar" />;
+  // Conta da plataforma não tem papel em condomínio nenhum: as abas estariam
+  // todas vazias e metade responderia 403. Ver app/plataforma.tsx.
+  return <Redirect href={ehDaPlataforma ? '/plataforma' : '/(abas)/inicio'} />;
 }
 
 const estilos = StyleSheet.create({

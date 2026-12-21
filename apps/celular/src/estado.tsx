@@ -10,7 +10,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { Cliente } from './api/cliente';
 import { ErroDaApi } from './api/erros';
 import { rotas, type Rotas } from './api/rotas';
-import { condominioDeGestao, ehGestao as calcularGestao } from './papel';
+import { condominioDeGestao, ehDaPlataforma, ehGestao as calcularGestao } from './papel';
 import type { Eu, MeuCondominio, PedidoDeCadastro } from './tipos/smartgate';
 
 interface Estado {
@@ -19,6 +19,8 @@ interface Estado {
   readonly eu: Eu | null;
   readonly condominio: MeuCondominio | null;
   readonly ehGestao: boolean;
+  /** Conta de plataforma: este aplicativo não é para ela. */
+  readonly ehDaPlataforma: boolean;
   /** Pedido esperando o síndico, se houver. É o que segura a pessoa na antessala. */
   readonly pedidoPendente: PedidoDeCadastro | null;
   /** O último pedido recusado ainda não "lido", para mostrar o motivo. */
@@ -89,6 +91,7 @@ export function ProvedorDoApp({ children, cliente }: { children: React.ReactNode
       eu,
       condominio,
       ehGestao: calcularGestao(condominio),
+      ehDaPlataforma: ehDaPlataforma(eu) && condominio == null,
       pedidoPendente: pedidos.find((p) => p.situacao === 'PENDENTE') ?? null,
       pedidoRecusado: pedidos.find((p) => p.situacao === 'RECUSADO') ?? null,
       api,

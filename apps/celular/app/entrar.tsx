@@ -29,6 +29,8 @@ type Passo = 'SENHA' | 'CODIGO' | 'PRIMEIRO_ACESSO' | 'GUARDE_OS_CODIGOS';
 
 export default function Entrar() {
   const { api, cliente, carregarQuemSou, semEndereco } = useApp();
+  // Depois de entrar, quem decide para onde ir é a tela de abertura: ela já
+  // sabe distinguir conta de plataforma de conta de condomínio.
   const router = useRouter();
 
   const [passo, setPasso] = useState<Passo>('SENHA');
@@ -65,7 +67,7 @@ export default function Entrar() {
         if (r.etapa === 'PRONTO') {
           await cliente.sessao.entrou({ acesso: r.acesso, renovacao: r.renovacao });
           await carregarQuemSou();
-          router.replace('/(abas)/inicio');
+          router.replace('/');
           return;
         }
         setDesafio(r.desafio);
@@ -92,7 +94,7 @@ export default function Entrar() {
         }
         await cliente.sessao.entrou({ acesso: r.acesso, renovacao: r.renovacao });
         await carregarQuemSou();
-        router.replace('/(abas)/inicio');
+        router.replace('/');
       },
     );
 
@@ -208,7 +210,7 @@ export default function Entrar() {
             tipo="confirmar"
             aoTocar={async () => {
               await carregarQuemSou();
-              router.replace('/(abas)/inicio');
+              router.replace('/');
             }}
           >
             Já guardei. Continuar

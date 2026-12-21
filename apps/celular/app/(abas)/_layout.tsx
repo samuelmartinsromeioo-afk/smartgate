@@ -23,8 +23,11 @@ const icone =
  * emergência numa barra fixa é tocado sem querer.
  */
 export default function Abas() {
-  const { pronto, entrou, ehGestao } = useApp();
+  const { pronto, entrou, ehGestao, ehDaPlataforma } = useApp();
   if (pronto && !entrou) return <Redirect href="/entrar" />;
+  // Mesmo desvio da abertura: quem voltar para cá pelo histórico não cai em
+  // abas vazias.
+  if (pronto && ehDaPlataforma) return <Redirect href="/plataforma" />;
 
   return (
     <Tabs

@@ -28,6 +28,7 @@ export default function Raiz() {
           <Stack.Screen name="historico" options={{ title: 'Quem passou' }} />
           <Stack.Screen name="emergencia" options={{ title: 'Emergência' }} />
           <Stack.Screen name="conta" options={{ title: 'Minha conta' }} />
+          <Stack.Screen name="plataforma" options={{ headerShown: false }} />
         </Stack>
       </ProvedorDoApp>
     </SafeAreaProvider>

@@ -59,6 +59,18 @@ export function App() {
 
   const superadmin = eu?.papeis.some((p) => p.papel === 'SUPERADMIN' || p.papel === 'SUPORTE') === true;
 
+  /**
+   * Se esta pessoa tem papel NESTE condomínio.
+   *
+   * É o que decide se as seções do condomínio aparecem. Antes bastava haver um
+   * condomínio na lista, e administrar a plataforma não dá acesso ao cadastro de
+   * nenhum: o menu mostrava dez seções das quais quase todas respondem 403.
+   * Menu que oferece o que não funciona não é só feio — faz a pessoa duvidar do
+   * sistema inteiro.
+   */
+  const temPapelNoCondominio = (id: string) => eu?.papeis.some((p) => p.condominioId === id) === true;
+  const podeVerOCondominio = condominioId !== '' && temPapelNoCondominio(condominioId);
+
   const carregarEu = useCallback(async () => {
     try {
       const dados = await api.eu();
@@ -145,7 +157,7 @@ export function App() {
             {s.texto}
           </button>
         )) : null}
-        {condominios.length > 0 || condominioId !== '' ? DO_CONDOMINIO.map((s) => (
+        {podeVerOCondominio ? DO_CONDOMINIO.map((s) => (
           <button key={s.id} type="button" aria-current={secao === s.id} onClick={() => setSecao(s.id)}>
             {s.texto}
           </button>
@@ -164,10 +176,10 @@ export function App() {
           />
         ) : null}
 
-        {noCondominio && condominioId === '' ? (
+        {noCondominio && !podeVerOCondominio ? (
           <p className="cartao vazio">
             {superadmin
-              ? 'Escolha um condomínio em "Condomínios" para abrir o painel dele.'
+              ? 'A sua conta administra a plataforma e não tem acesso ao cadastro dos condomínios — nem morador, nem placa, nem histórico. Use "Visão geral" e "Condomínios".'
               : 'Você ainda não está ligado a nenhum condomínio.'}
           </p>
         ) : null}
@@ -175,7 +187,7 @@ export function App() {
         {secao === 'visao-geral' ? <VisaoGeral /> : null}
         {secao === 'condominios' ? (
           <Condominios
-            temPapelEm={(id) => eu?.papeis.some((p) => p.condominioId === id) === true}
+            temPapelEm={temPapelNoCondominio}
             aoAbrir={(id, nome) => {
               setCondominioId(id);
               setCondominios((atuais) => (atuais.some((c) => c.id === id) ? atuais : [...atuais, { id, nome, situacao: 'ATIVO' }]));
@@ -185,7 +197,7 @@ export function App() {
         ) : null}
         {secao === 'auditoria-plataforma' ? <AuditoriaDaPlataforma /> : null}
 
-        {condominioId !== '' ? (
+        {podeVerOCondominio ? (
           <>
             {secao === 'painel' ? <Painel condominioId={condominioId} /> : null}
             {secao === 'unidades' ? <Unidades condominioId={condominioId} /> : null}
