@@ -243,6 +243,48 @@ export function Unidades({ condominioId }: { condominioId: string }) {
 }
 
 /**
+ * O QR do convite.
+ *
+ * Buscado com o token da sessão e exibido como data URL, em vez de um
+ * `<img src="/condominios/.../qr.svg">`: a rota exige autenticação, e `<img>`
+ * não manda cabeçalho `authorization`. Fazer a rota pública para o `<img>`
+ * funcionar seria publicar o código do condomínio.
+ */
+function QrDoConvite({ condominioId }: { condominioId: string }) {
+  const [svg, setSvg] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    void api
+      .qrDoConvite(condominioId)
+      .then((s) => {
+        if (vivo) setSvg(s);
+      })
+      .catch((e: unknown) => {
+        if (vivo) setErro(e instanceof Error ? e.message : 'Não foi possível gerar o QR.');
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [condominioId]);
+
+  if (erro != null) return <p className="fraco">{erro}</p>;
+  if (svg == null) return <p className="fraco">Gerando o QR…</p>;
+
+  // `encodeURIComponent` em vez de base64: o SVG é ASCII e isso evita o
+  // vai-e-vem de `btoa` com acento, que já quebrou em outro lugar.
+  return (
+    <img
+      src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
+      alt="QR code do convite do condomínio"
+      width={240}
+      height={240}
+    />
+  );
+}
+
+/**
  * Pedidos de cadastro: quem se cadastrou sozinho pelo aplicativo e espera o
  * síndico. Fica acima da lista de moradores de propósito — é o que precisa de
  * decisão, e decisão vem antes de consulta.
@@ -264,12 +306,6 @@ export function PedidosDeCadastro({ condominioId }: { condominioId: string }) {
   const rotuloDaUnidade = (u: { bloco: string | null; numero: string } | null) =>
     u == null ? '—' : u.bloco != null && u.bloco !== '' ? `${u.bloco}-${u.numero}` : u.numero;
 
-  // O QR carrega só o código, e nada mais: nem nome do condomínio, nem
-  // endereço. Quem ler fora do contexto não descobre de quem é.
-  const urlDoQr =
-    codigo.dados?.codigo == null
-      ? null
-      : `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(codigo.dados.codigo)}`;
 
   return (
     <>
@@ -317,7 +353,7 @@ export function PedidosDeCadastro({ condominioId }: { condominioId: string }) {
                 Copiar a mensagem para o grupo
               </Botao>
             ) : null}
-            {urlDoQr != null ? <img src={urlDoQr} alt={`QR code do código ${codigo.dados.codigo}`} width={220} height={220} /> : null}
+            <QrDoConvite condominioId={condominioId} />
             <div className="linha">
               <Botao
                 aoClicar={async () => {

@@ -344,6 +344,8 @@ export const api = {
   revogarServidor: (id: string) => pedir<unknown>(`plataforma/servidores-locais/${id}/revogar`, { metodo: 'POST' }),
   /** Portão é instalação e entra no contrato: só a plataforma cadastra. */
   portoesDaPlataforma: (condominioId: string) => pedir<Portao[]>(`plataforma/condominios/${condominioId}/portoes`),
+  alterarPortao: (condominioId: string, portaoId: string, mudanca: { nome?: string; ativo?: boolean }) =>
+    pedir<unknown>(`plataforma/condominios/${condominioId}/portoes/${portaoId}`, { metodo: 'PATCH', corpo: mudanca }),
   criarPortao: (condominioId: string, nome: string, sentido: string, abrePeloLaco: boolean) =>
     pedir<Portao>(`plataforma/condominios/${condominioId}/portoes`, { metodo: 'POST', corpo: { nome, sentido, abrePeloLaco } }),
   auditoriaDaPlataforma: () => pedir<Registro[]>('plataforma/auditoria'),
@@ -366,6 +368,8 @@ export const api = {
   recusarPedido: (c: string, id: string, motivo: string) =>
     pedir<unknown>(`condominios/${c}/pedidos/${id}/recusar`, { metodo: 'POST', corpo: { motivo } }),
   codigoDeEntrada: (c: string) => pedir<CodigoDeEntrada>(`condominios/${c}/codigo-de-entrada`),
+  /** O QR vem da própria API: o código não sai da rede para virar desenho. */
+  qrDoConvite: (c: string) => pedir<string>(`condominios/${c}/codigo-de-entrada/qr.svg`, { texto: true }),
   girarCodigo: (c: string, diasDeValidade: number | null = 30, usos: number | null = null) =>
     pedir<{ codigo: string; link: string | null }>(`condominios/${c}/codigo-de-entrada`, {
       metodo: 'POST',

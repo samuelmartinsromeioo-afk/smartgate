@@ -83,7 +83,43 @@ export function VisaoGeral() {
                           <br />
                           {c.servidores.map((x) => (
                             <span key={x.id}>
-                              {x.nome}: versão {x.versaoDoSoftware ?? '—'}, pacote {x.versaoAplicada}, contato {idade(x.ultimoContatoEm)}
+                              {x.nome}: versão {x.versaoDoSoftware ?? '—'}, pacote {x.versaoAplicada}, contato {idade(x.ultimoContatoEm)}{' '}
+                              {/*
+                                Revogar existia só na API, sem botão: é a ação de
+                                quando um servidor é trocado ou roubado, e
+                                precisar de chamada manual à API justamente
+                                nessa hora é o pior momento possível.
+
+                                A confirmação é dupla porque isto DERRUBA O
+                                PORTÃO do condomínio até alguém instalar outro
+                                servidor — a conexão cai na hora e a chave morre.
+                              */}
+                              <button
+                                type="button"
+                                className="ligacao"
+                                onClick={async () => {
+                                  const certeza = window.confirm(
+                                    [
+                                      `Revogar "${x.nome}" de ${c.nome}?`,
+                                      '',
+                                      'A conexão cai NA HORA e a chave deixa de valer. O condomínio fica sem servidor',
+                                      'local até alguém instalar outro, e o portão para de ser comandado pelo sistema.',
+                                      '',
+                                      'Faça isto se o equipamento foi trocado, perdido ou roubado.',
+                                    ].join('\n'),
+                                  );
+                                  if (!certeza) return;
+                                  if (window.prompt('Para confirmar, escreva: REVOGAR') !== 'REVOGAR') return;
+                                  try {
+                                    await api.revogarServidor(x.id);
+                                    recarregar();
+                                  } catch (e: unknown) {
+                                    window.alert(e instanceof Error ? e.message : 'Falha ao revogar.');
+                                  }
+                                }}
+                              >
+                                revogar
+                              </button>
                               <br />
                             </span>
                           ))}
@@ -420,6 +456,7 @@ function PortoesDaInstalacao({ condominioId }: { condominioId: string }) {
                 <th scope="col">Sentido</th>
                 <th scope="col">Comando</th>
                 <th scope="col">Id (vai no portoes.json)</th>
+                <th scope="col">Estado</th>
               </tr>
             </thead>
             <tbody>
@@ -430,6 +467,32 @@ function PortoesDaInstalacao({ condominioId }: { condominioId: string }) {
                   <td>{g.abrePeloLaco ? <Selo gravidade="INFORMACAO">abre pelo laço</Selo> : <Selo gravidade="OK">software comanda</Selo>}</td>
                   <td>
                     <code>{g.id}</code>
+                  </td>
+                  <td>
+                    {g.ativo ? <Selo gravidade="OK">ativo</Selo> : <Selo gravidade="ATENCAO">desligado</Selo>}{' '}
+                    {/*
+                      Desligar, e não apagar: o histórico de passagens aponta
+                      para o portão, e apagá-lo deixaria passagem órfã. Era a
+                      lacuna que nome errado na implantação não tinha como sair.
+                    */}
+                    <Botao
+                      aoClicar={async () => {
+                        try {
+                          await api.alterarPortao(condominioId, g.id, { ativo: !g.ativo });
+                          setAviso({
+                            texto: g.ativo
+                              ? 'Portão desligado. Ele some das telas de operação e para de receber comando.'
+                              : 'Portão religado.',
+                            gravidade: 'OK',
+                          });
+                          recarregar();
+                        } catch (e: unknown) {
+                          setAviso({ texto: e instanceof Error ? e.message : 'Falha.', gravidade: 'GRAVE' });
+                        }
+                      }}
+                    >
+                      {g.ativo ? 'Desligar' : 'Religar'}
+                    </Botao>
                   </td>
                 </tr>
               ))}

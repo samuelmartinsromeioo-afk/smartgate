@@ -113,7 +113,8 @@ os dois papéis.
 | **Criar o primeiro usuário da gestão** de um condomínio | Condomínio → Usuários → Novo | `POST /plataforma/condominios/:id/usuarios` |
 | **Cadastrar servidor local** e gerar o token de instalação | Condomínio → Servidores locais | `POST /plataforma/condominios/:id/servidores-locais` |
 | **Cadastrar os portões do contrato** (nome, sentido, se abre pelo laço) e ver o id de cada um | Plataforma → Condomínios → escolha o condomínio → Portões do contrato | `GET/POST /plataforma/condominios/:id/portoes` |
-| Revogar um servidor local (a conexão cai na hora) | Condomínio → Servidores locais | `POST /plataforma/servidores-locais/:id/revogar` |
+| Revogar um servidor local (a conexão cai na hora) | Plataforma → Visão geral → clique no nome do condomínio → **revogar** | `POST /plataforma/servidores-locais/:id/revogar` |
+| Renomear ou desligar um portão | Condomínio → Portões do contrato | `PATCH /plataforma/condominios/:id/portoes/:portaoId` |
 | Suspender ou desativar um condomínio | Plataforma → Condomínios | `PATCH /plataforma/condominios/:id` |
 | Auditoria da plataforma | Plataforma → Auditoria | `GET /plataforma/auditoria` |
 | Rodar manutenção à mão (retenção, avisos, push, vigilância) | — | `POST /plataforma/manutencao/...` |
@@ -400,7 +401,7 @@ Em nenhum dos casos o portão para de funcionar.
 | Limite | Consequência prática |
 |---|---|
 | **Unidade que já passou do limite não perde carros.** Ligar `veiculosPorUnidade: 1` num condomínio onde há apartamento com 3 carros **não apaga nada**: os 3 continuam, e o apartamento só não cadastra mais | É o comportamento certo — limite novo não tira o acesso de ninguém —, mas o síndico precisa saber, senão espera uma limpeza que não vem |
-| **Portão criado não tem como ser apagado nem desativado.** A API só cadastra e lista (`/plataforma/condominios/:id/portoes`); o campo `ativo` existe no banco e nada o escreve | Nome errado na implantação fica no painel — confira antes. Nome repetido, pelo menos, é recusado (409). Contrato que perde um portão ainda não tem como tirá-lo do painel |
+| **Portão não se apaga** — e isso é por desenho, não lacuna | O histórico de passagens aponta para o portão, e apagá-lo deixaria passagem órfã. O que existe é **renomear e desligar** (`PATCH /plataforma/condominios/:id/portoes/:portaoId`, com botão no painel): desligado, ele some da operação e para de receber comando, que é o que "tirei o portão" quer dizer na prática |
 | A primeira conta de plataforma nasce de `npm run db:seed`, que **só age se não houver nenhuma** | Para uma segunda, use `scripts/criar-superadmin.ts` |
 | `ADMIN_CONDOMINIO` e `SINDICO` são indistinguíveis na autorização | Não dê um esperando que ele possa menos que o outro |
 | O campo `sindico` do perfil é calculado e nunca usado | Não construa nada em cima dele sem antes implementá-lo |

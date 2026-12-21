@@ -30,6 +30,18 @@ const portaoSchema = z.object({
    */
   abrePeloLaco: z.boolean().default(false),
 });
+const alterarPortaoSchema = z.object({
+  nome: z.string().trim().min(2).max(60).optional(),
+  /**
+   * Desligar o portão, em vez de apagar.
+   *
+   * Apagar é impossível por desenho: o histórico de passagens aponta para o
+   * portão, e um portão apagado deixaria passagem órfã. Desligado, ele some das
+   * telas de operação e para de receber comando — que é o que "removi o portão"
+   * quer dizer na prática.
+   */
+  ativo: z.boolean().optional(),
+});
 const situacaoSchema = z.object({
   /** SUSPENSO para de sincronizar; o portão do condomínio NÃO para. */
   situacao: z.enum(['ATIVO', 'SUSPENSO', 'DESATIVADO']),
@@ -298,6 +310,58 @@ export class PlataformaController {
       await tx.condominio.update({ where: { id: condominioId }, data: { versaoDosCadastros: { increment: 1 } } });
       await auditar(tx, { acao: 'PORTAO_CRIADO', condominioId, autorId: u.id, entidade: 'portao', entidadeId: criado.id, depois: d, ip: req.ip ?? null });
       return criado;
+    });
+    this.hub.avisarMudanca(condominioId);
+    return g;
+  }
+
+  /**
+   * Renomeia um portão ou o liga/desliga.
+   *
+   * Faltava, e a falta aparecia na implantação: nome digitado errado ficava no
+   * painel para sempre, e portão de serviço desativado não tinha como sair da
+   * tela. Desligar **não apaga** — ver o comentário do schema.
+   *
+   * Como portão vai no pacote que o servidor local aplica, a versão dos
+   * cadastros sobe e a guarita é avisada.
+   */
+  @Patch('condominios/:id/portoes/:portaoId')
+  async alterarPortao(
+    @Param('id', ParseUUIDPipe) condominioId: string,
+    @Param('portaoId', ParseUUIDPipe) portaoId: string,
+    @Body() corpo: unknown,
+    @UsuarioAtual() u: UsuarioAutenticado,
+    @Req() req: Request,
+  ) {
+    const d = validar(alterarPortaoSchema, corpo);
+    const g = await this.banco.comPlataforma('alterar portão', async (tx) => {
+      const antes = await tx.portao.findFirst({ where: { id: portaoId, condominioId }, select: { id: true, nome: true, ativo: true } });
+      if (antes == null) throw new NotFoundException({ codigo: 'NAO_ENCONTRADO', mensagem: 'Portão não encontrado.' });
+
+      const nomeNovo = d.nome;
+      if (nomeNovo != null && nomeNovo.toLocaleLowerCase('pt-BR') !== antes.nome.toLocaleLowerCase('pt-BR')) {
+        const irmaos = await tx.portao.findMany({ where: { condominioId, id: { not: portaoId } }, select: { nome: true } });
+        if (irmaos.some((x) => x.nome.toLocaleLowerCase('pt-BR') === nomeNovo.toLocaleLowerCase('pt-BR'))) {
+          throw new ConflictException({ codigo: 'PORTAO_JA_EXISTE', mensagem: 'Já existe um portão com este nome neste condomínio.' });
+        }
+      }
+
+      const depois = await tx.portao.update({
+        where: { id: portaoId },
+        data: { ...(d.nome != null ? { nome: d.nome } : {}), ...(d.ativo != null ? { ativo: d.ativo } : {}) },
+      });
+      await tx.condominio.update({ where: { id: condominioId }, data: { versaoDosCadastros: { increment: 1 } } });
+      await auditar(tx, {
+        acao: 'PORTAO_ALTERADO',
+        condominioId,
+        autorId: u.id,
+        entidade: 'portao',
+        entidadeId: portaoId,
+        antes: { nome: antes.nome, ativo: antes.ativo },
+        depois: { nome: depois.nome, ativo: depois.ativo },
+        ip: req.ip ?? null,
+      });
+      return depois;
     });
     this.hub.avisarMudanca(condominioId);
     return g;

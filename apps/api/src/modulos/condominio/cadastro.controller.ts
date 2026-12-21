@@ -5,12 +5,13 @@
  * não tem papel lá — porque as rotas daquele prefixo exigem papel no
  * condomínio, e é assim que tem de continuar.
  */
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
 
 import { Limite, UsuarioAtual, type UsuarioAutenticado } from '../../nucleo/http/guardas.js';
 import { validar } from '../../nucleo/http/validar.js';
+import { qrSvg } from '../../nucleo/http/qr.js';
 import { CadastroService } from './cadastro.service.js';
 
 const porCodigoSchema = z.object({ codigo: z.string().trim().min(4).max(20) });
@@ -140,6 +141,28 @@ export class PedidosDaGestaoController {
   ) {
     const d = validar(girarSchema, corpo ?? {});
     return this.cadastro.girarCodigo(cid, u, req.ip ?? null, { diasDeValidade: d.diasDeValidade, usos: d.usos });
+  }
+
+  /**
+   * O QR do convite, para imprimir e pôr no mural.
+   *
+   * Gerado aqui, e não por serviço de fora: o código é segredo de acesso e não
+   * tem por que passar pela internet para virar desenho (ver `nucleo/http/qr.ts`).
+   *
+   * Exige gestão, como o resto deste controlador — quem pode ver o código pode
+   * ver o QR, e mais ninguém.
+   */
+  @Get('codigo-de-entrada/qr.svg')
+  @Header('content-type', 'image/svg+xml; charset=utf-8')
+  @Header('cache-control', 'no-store')
+  async qr(@Param('condominioId', Id) cid: string, @UsuarioAtual() u: UsuarioAutenticado): Promise<string> {
+    const { link } = await this.cadastro.verCodigo(cid, u);
+    if (link == null) {
+      throw new NotFoundException({ codigo: 'SEM_CODIGO', mensagem: 'Este condomínio ainda não tem um convite.' });
+    }
+    // O QR leva o LINK inteiro, não só o código: quem aponta a câmera cai na
+    // página do convite, em vez de ter de descobrir o que fazer com 8 letras.
+    return qrSvg(link);
   }
 
   @Post('codigo-de-entrada/abertura')

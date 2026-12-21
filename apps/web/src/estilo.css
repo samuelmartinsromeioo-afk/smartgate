@@ -495,3 +495,21 @@ th.direita {
   padding: 0 0.7rem;
   font-size: 0.85rem;
 }
+
+/* Ação destrutiva dentro de um texto: parece link, não botão, porque não é a
+   ação principal da tela — mas tem alvo de toque de botão e cor de perigo. */
+.ligacao {
+  background: none;
+  border: 0;
+  padding: 4px 6px;
+  font: inherit;
+  color: #8f1d1d;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ligacao:hover,
+.ligacao:focus-visible {
+  background: #fdeaea;
+  border-radius: 4px;
+}

@@ -216,6 +216,8 @@ verificador público de condomínios que o resto do sistema evita.
 | GET | `/plataforma/condominios/:id/servidores-locais` | Lista |
 | GET | `/plataforma/condominios/:id/portoes` | Lista os portões, com o id que vai no `portoes.json` |
 | POST | `/plataforma/condominios/:id/portoes` | `{nome, sentido, abrePeloLaco?}`. Cadastra um portão do contrato. Sobe a versão dos cadastros. Nome repetido no condomínio: **409** |
+| PATCH | `/plataforma/condominios/:id/portoes/:portaoId` | `{nome?, ativo?}`. Renomeia e liga/desliga. **Não apaga**: o histórico aponta para o portão |
+| GET | `/condominios/:id/codigo-de-entrada/qr.svg` | gestão | O QR do convite, **gerado aqui**. SVG, para imprimir sem borrar |
 | POST | `/plataforma/servidores-locais/:id/revogar` | A conexão cai **na hora** |
 | GET | `/plataforma/auditoria` | Auditoria da plataforma. Alertas aparecem como `ALERTA_*` |
 | POST | `/plataforma/manutencao/retencao` · `/avisos` · `/push` · `/vigilancia` | Roda agora o que roda sozinho |
