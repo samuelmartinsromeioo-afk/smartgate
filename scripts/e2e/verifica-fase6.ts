@@ -78,7 +78,17 @@ async function main(): Promise<void> {
 
   // Confiança média força o caso para a portaria: é o que queremos testar.
   const limites = { ...RECONHECIMENTO_PADRAO, silencioDaPassagemMs: 300, leituraRepetidaMs: 0, caronaMs: 0 };
-  await http('PUT', `${base}/configuracao`, { reconhecimento: limites, portao: { ...LIMITES_DO_PORTAO_PADRAO, duracaoDoPulsoMs: 200, prazoDaConfirmacaoMs: 1_000 }, exigirDuasLeituras: false }, admin);
+  // Quem altera configuração é a plataforma, a pedido formal (21/12/2026).
+  const ajuste = await http(
+    'PUT',
+    `/plataforma/condominios/${C}/configuracao`,
+    {
+      configuracao: { reconhecimento: limites, portao: { ...LIMITES_DO_PORTAO_PADRAO, duracaoDoPulsoMs: 200, prazoDaConfirmacaoMs: 1_000 }, exigirDuasLeituras: false },
+      pedidoPor: 'e2e: pedido de teste',
+    },
+    superToken,
+  );
+  confere('a plataforma ajusta os limites deste condomínio', ajuste.status === 200, { status: ajuste.status, corpo: ajuste.corpo });
 
   // --- senha da portaria -----------------------------------------------------------
   secao('Acesso à tela da portaria, definido na nuvem');

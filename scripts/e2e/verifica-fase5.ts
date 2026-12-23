@@ -88,14 +88,12 @@ async function main(): Promise<void> {
   // sai do caminho para o teste falar só do portão. Leitura repetida e carona
   // desligadas pelo mesmo motivo: as passagens deste teste são seguidas.
   const limitesDoReconhecimento = { ...RECONHECIMENTO_PADRAO, silencioDaPassagemMs: 300, leituraRepetidaMs: 0, caronaMs: 0 };
-  const cfg = await http(
-    'PUT',
-    `${base}/configuracao`,
-    { reconhecimento: limitesDoReconhecimento, portao: LIMITES_DO_PORTAO, exigirDuasLeituras: false },
-    admin,
-  );
-  confere('gestão ajusta os limites do portão', cfg.status === 200 && cfg.corpo.portao.duracaoDoPulsoMs === 200, cfg.corpo.portao);
-  const pulsoAbsurdo = await http('PUT', `${base}/configuracao`, { portao: { ...LIMITES_DO_PORTAO, duracaoDoPulsoMs: 60_000 } }, admin);
+  // Quem altera configuração é a plataforma, a pedido formal (21/12/2026).
+  const configurar = (configuracao: Record<string, unknown>) =>
+    http('PUT', `/plataforma/condominios/${C}/configuracao`, { configuracao, pedidoPor: 'e2e: pedido de teste' }, superToken);
+  const cfg = await configurar({ reconhecimento: limitesDoReconhecimento, portao: LIMITES_DO_PORTAO, exigirDuasLeituras: false });
+  confere('a plataforma ajusta os limites do portão', cfg.status === 200 && cfg.corpo.portao.duracaoDoPulsoMs === 200, cfg.corpo.portao);
+  const pulsoAbsurdo = await configurar({ portao: { ...LIMITES_DO_PORTAO, duracaoDoPulsoMs: 60_000 } });
   confere('pulso fora da faixa é recusado pela nuvem (relé nunca fica preso)', pulsoAbsurdo.status === 400);
 
   // --- servidor local ---------------------------------------------------------------

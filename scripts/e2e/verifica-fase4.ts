@@ -110,9 +110,12 @@ async function main(): Promise<void> {
   // Limites do reconhecimento vêm da nuvem: aqui encurtamos o silêncio para o
   // teste não esperar 1,5 s por passagem.
   const limites = { ...RECONHECIMENTO_PADRAO, silencioDaPassagemMs: 300, caronaMs: 4_000, leituraRepetidaMs: 5_000 };
-  const cfg = await http('PUT', `${base}/configuracao`, { reconhecimento: limites }, admin);
-  confere('gestão ajusta os limites do reconhecimento', cfg.status === 200 && cfg.corpo.reconhecimento.silencioDaPassagemMs === 300, cfg.corpo);
-  const ruim = await http('PUT', `${base}/configuracao`, { reconhecimento: { ...limites, silencioDaPassagemMs: 1 } }, admin);
+  // Quem altera configuração é a plataforma, a pedido formal (21/12/2026).
+  const configurar = (configuracao: Record<string, unknown>) =>
+    http('PUT', `/plataforma/condominios/${C}/configuracao`, { configuracao, pedidoPor: 'e2e: pedido de teste' }, superToken);
+  const cfg = await configurar({ reconhecimento: limites });
+  confere('a plataforma ajusta os limites do reconhecimento', cfg.status === 200 && cfg.corpo.reconhecimento.silencioDaPassagemMs === 300, cfg.corpo);
+  const ruim = await configurar({ reconhecimento: { ...limites, silencioDaPassagemMs: 1 } });
   confere('limite fora da faixa é recusado (não chega ao portão)', ruim.status === 400);
 
   // --- servidor local, reconhecimento e receptor -----------------------------------

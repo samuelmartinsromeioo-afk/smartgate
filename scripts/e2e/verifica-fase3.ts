@@ -95,6 +95,11 @@ async function main(): Promise<void> {
   const m2 = await morador('f3-m2', A102);
   confere('moradores vinculados entram (MFA opcional)', [m1, dep, m2].every((x) => typeof x === 'string'));
 
+  // Toda mudança de configuração passa pela plataforma e exige a origem do
+  // pedido: é o que impede o poder de só mudar de mãos.
+  const configurar = (configuracao: Record<string, unknown>, quem = superToken) =>
+    http('PUT', `/plataforma/condominios/${C}/configuracao`, { configuracao, pedidoPor: 'e2e: pedido de teste' }, quem);
+
   secao('Permissões e privacidade');
   confere('morador não cria unidade (403)', (await http('POST', `${base}/unidades`, { numero: '999' }, m1)).status === 403);
   const unidadesM1 = (await http('GET', `${base}/unidades`, undefined, m1)).corpo as { id: string }[];
@@ -104,31 +109,30 @@ async function main(): Promise<void> {
   confere('dependente vê só a si mesmo', ((await http('GET', `${base}/moradores`, undefined, dep)).corpo as unknown[]).length === 1);
   confere('morador de outra unidade não vê A-101', !((await http('GET', `${base}/moradores`, undefined, m2)).corpo as { unidadeId: string }[]).some((x) => x.unidadeId === A101));
   confere('morador não vê o painel da gestão (403)', (await http('GET', `${base}/painel`, undefined, m1)).status === 403);
-  confere('morador não altera configuração (403)', (await http('PUT', `${base}/configuracao`, { vagasDeVisitante: 99 }, m1)).status === 403);
+  // A configuração saiu das mãos da gestão em 21/12/2026 — quem altera é a
+  // plataforma, a pedido formal (ver verifica-autocadastro.ts, seção 14). A rota
+  // antiga não existe mais; na nova, o morador continua barrado.
+  confere('a rota antiga de configuração não existe mais', (await http('PUT', `${base}/configuracao`, { vagasDeVisitante: 99 }, m1)).status === 404);
+  confere('morador não altera configuração pela plataforma (403)', (await configurar({ vagasDeVisitante: 99 }, m1)).status === 403);
   const outro = await http('POST', '/plataforma/condominios', { nome: `E2E Outro ${sufixo}` }, superToken);
   confere('morador não entra em outro condomínio (403)', (await http('GET', `/condominios/${outro.corpo.id}/unidades`, undefined, m1)).status === 403);
   confere('superadmin não lê dados do condomínio sem papel nele (403)', (await http('GET', `${base}/veiculos`, undefined, superToken)).status === 403);
 
   secao('Configuração');
-  confere('configuração inválida é recusada (alta < média)', (await http('PUT', `${base}/configuracao`, { limitesDeConfianca: { alta: 0.5, media: 0.8 } }, admin)).status === 400);
-  const cfg = await http('PUT', `${base}/configuracao`, { vagasDeVisitante: 1, visitantesSimultaneosPorUnidade: 2, prazoMaximoDeVisitanteDias: 10 }, admin);
-  confere('gestão ajusta vagas, limites e prazo', cfg.corpo.vagasDeVisitante === 1 && cfg.corpo.minutosDoModoEmergencia === 20);
-  const audCfg = await comoPlataforma((tx) => tx.registroDeAuditoria.findFirst({ where: { condominioId: C, acao: 'CONFIGURACAO_ALTERADA' } }));
+  confere('configuração inválida é recusada (alta < média)', (await configurar({ limitesDeConfianca: { alta: 0.5, media: 0.8 } })).status === 400);
+  const cfg = await configurar({ vagasDeVisitante: 1, visitantesSimultaneosPorUnidade: 2, prazoMaximoDeVisitanteDias: 10 });
+  confere('a plataforma ajusta vagas, limites e prazo', cfg.corpo.vagasDeVisitante === 1 && cfg.corpo.minutosDoModoEmergencia === 20, cfg.corpo);
+  const audCfg = await comoPlataforma((tx) => tx.registroDeAuditoria.findFirst({ where: { condominioId: C, acao: 'CONFIGURACAO_ALTERADA_PELA_PLATAFORMA' } }));
   confere('auditoria guarda antes e depois da configuração', (audCfg?.antes as { vagasDeVisitante?: number })?.vagasDeVisitante === 2 && (audCfg?.depois as { vagasDeVisitante?: number })?.vagasDeVisitante === 1);
 
   // Horário permitido para visitante (§12.2), que entrou na Fase 7. Vazio é o
   // padrão: restringir horário é escolha do condomínio, não nossa.
   confere('por padrão visitante não tem restrição de horário', Array.isArray(cfg.corpo.horariosDeVisitante) && cfg.corpo.horariosDeVisitante.length === 0, cfg.corpo.horariosDeVisitante);
-  const comHorario = await http(
-    'PUT',
-    `${base}/configuracao`,
-    { horariosDeVisitante: [{ dias: [1, 2, 3, 4, 5], inicio: 480, fim: 1200 }] },
-    admin,
-  );
-  confere('gestão define o horário de visitante', comHorario.status === 200 && comHorario.corpo.horariosDeVisitante?.length === 1, comHorario.corpo.horariosDeVisitante);
-  const horarioRuim = await http('PUT', `${base}/configuracao`, { horariosDeVisitante: [{ dias: [9], inicio: 480, fim: 1200 }] }, admin);
+  const comHorario = await configurar({ horariosDeVisitante: [{ dias: [1, 2, 3, 4, 5], inicio: 480, fim: 1200 }] });
+  confere('a plataforma define o horário de visitante', comHorario.status === 200 && comHorario.corpo.horariosDeVisitante?.length === 1, comHorario.corpo.horariosDeVisitante);
+  const horarioRuim = await configurar({ horariosDeVisitante: [{ dias: [9], inicio: 480, fim: 1200 }] });
   confere('dia da semana inválido é recusado', horarioRuim.status === 400, horarioRuim.corpo);
-  const semHorario = await http('PUT', `${base}/configuracao`, { horariosDeVisitante: [] }, admin);
+  const semHorario = await configurar({ horariosDeVisitante: [] });
   confere('e dá para tirar a restrição de novo', semHorario.status === 200 && semHorario.corpo.horariosDeVisitante.length === 0);
 
   // --- veículos -------------------------------------------------------------------------
